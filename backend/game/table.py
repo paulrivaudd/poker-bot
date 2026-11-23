@@ -1,17 +1,36 @@
-"""Partie de Texas Hold'em No-Limit (mode JEU).
+"""Partie de poker No-Limit (mode JEU), Hold'em ou Échange 5 cartes.
 
 Une instance de `Game` = une table : joueurs, tapis, bouton, main en cours.
 Toutes les mises sont en jetons entiers. Les montants de relance sont des
 montants « à » (total misé sur la rue après l'action), comme en vrai.
+
+Le moteur d'enchères (blindes, relance minimum, tapis, pots annexes, showdown)
+est **commun aux deux variantes** ; seule la suite des rues change, décrite par
+`engine/variants.py` :
+
+- Hold'em  : preflop → flop → turn → river, chaque rue = un tour d'enchères,
+             et les rues ajoutent des cartes au board commun.
+- Échange  : deal → swap1 → swap2, et chacune des rues `swap*` commence par une
+             **phase d'échange** où chaque joueur encore en jeu donne, à son
+             tour, de 0 à 3 cartes de sa main contre autant de cartes du flop,
+             avant le tour d'enchères de la rue.
+
+Une main a donc deux phases possibles, `self.phase` :
+- `"bet"`  : tour d'enchères classique (fold / check / call / raise / allin) ;
+- `"swap"` : tour d'échange (action `swap` uniquement, y compris pour les
+             joueurs à tapis, qui échangent aussi).
 """
 import random
 from dataclasses import dataclass, field
 
 from engine.cards import FULL_DECK
 from engine.evaluator import CATEGORY_NAMES, category, evaluate
+from engine.variants import DEFAULT_VARIANT, VARIANTS
 
-STREETS = ["preflop", "flop", "turn", "river"]
-STREET_FR = {"flop": "Flop", "turn": "Turn", "river": "River"}
+STREET_FR = {
+    "flop": "Flop", "turn": "Turn", "river": "River",
+    "deal": "Donne", "swap1": "Échange 1", "swap2": "Échange 2",
+}
 
 
 class IllegalAction(ValueError):
@@ -42,9 +61,13 @@ class Player:
 
 class Game:
     def __init__(self, players: list[tuple[str, bool]], stack: int = 1000,
-                 small_blind: int = 5, big_blind: int = 10, seed: int | None = None):
-        if not 2 <= len(players) <= 10:
-            raise ValueError("2 à 10 joueurs")
+                 small_blind: int = 5, big_blind: int = 10, seed: int | None = None,
+                 variant: str = DEFAULT_VARIANT):
+        if variant not in VARIANTS:
+            raise ValueError(f"Variante inconnue : {variant!r}")
+        self.v = VARIANTS[variant]
+        if not 2 <= len(players) <= self.v.max_players:
+            raise ValueError(f"2 à {self.v.max_players} joueurs")
         self.players = [Player(n, b, stack) for n, b in players]
         self.sb, self.bb = small_blind, big_blind
         self.rng = random.Random(seed)
@@ -52,7 +75,9 @@ class Game:
         self.hand_no = 0
         self.board: list[str] = []
         self.deck: list[str] = []
-        self.street = "preflop"
+        self.streets = list(self.v.streets)
+        self.street = self.streets[0]
+        self.phase = "bet"
         self.current: int | None = None
         self.current_bet = 0
         self.min_raise = big_blind
@@ -60,6 +85,10 @@ class Game:
         self.hand_over = True
         self.results: list[dict] = []
         self.log: list[str] = []
+
+    @property
+    def variant(self) -> str:
+        return self.v.key
 
     # ------------------------------------------------------------ utilitaires
     def _next(self, i: int, pred) -> int | None:
@@ -90,6 +119,14 @@ class Game:
         if p.stack == 0:
             p.all_in = True
 
+    def hand_cards(self, p: Player) -> list[str]:
+        """Cartes qui composent la main d'un joueur au showdown.
+
+        Hold'em : ses 2 cartes + les 5 du board. Échange : ses 5 cartes seules
+        (`final_board == 0`, le flop d'échange ne compte pour personne).
+        """
+        return p.hole + self.board[:self.v.final_board]
+
     # ------------------------------------------------------------ main
     def start_hand(self):
         if not self.hand_over:
@@ -103,19 +140,23 @@ class Game:
         self.deck = FULL_DECK[:]
         self.rng.shuffle(self.deck)
         self.board, self.results, self.hand_over = [], [], False
-        self.street = "preflop"
+        self.street = self.streets[0]
+        self.phase = "bet"
 
         seated = lambda p: p.stack > 0
         self.button = self._next(self.button, seated)
         in_play = [i for i, p in enumerate(self.players) if p.stack > 0]
-        # distribution : deux tours en partant de la gauche du bouton
+        # distribution : n_hole tours en partant de la gauche du bouton
         order, j = [], self._next(self.button, seated)
         for _ in in_play:
             order.append(j)
             j = self._next(j, seated)
-        for _ in range(2):
+        for _ in range(self.v.n_hole):
             for i in order:
                 self.players[i].hole.append(self.deck.pop())
+        # variante Échange : le flop commun est posé face visible dès la donne
+        if self.v.swap_flop:
+            self.board = [self.deck.pop() for _ in range(self.v.swap_flop)]
 
         if len(in_play) == 2:  # heads-up : le bouton est petite blinde
             sb_i = self.button
@@ -126,6 +167,8 @@ class Game:
         self._put(self.players[bb_i], self.bb)
         self._say(f"— Main n°{self.hand_no} — {self.players[sb_i].name} : petite blinde {self.sb}, "
                   f"{self.players[bb_i].name} : grosse blinde {self.bb}")
+        if self.board:
+            self._say(f"Flop d'échange : {' '.join(self.board)}")
         self.current_bet = self.bb
         self.min_raise = self.bb
         self.n_raises = 0
@@ -138,13 +181,23 @@ class Game:
         return min(self.current_bet - p.bet, p.stack)
 
     def legal(self) -> dict | None:
+        """Actions possibles pour le joueur dont c'est le tour, `None` si personne."""
         if self.hand_over or self.current is None:
             return None
         p = self.players[self.current]
+        if self.phase == "swap":
+            return {
+                "phase": "swap",
+                "swap": {"max": min(self.v.max_swap, len(p.hole), len(self.board)),
+                         "flop": list(self.board)},
+                "fold": False, "check": False, "call": False, "call_amount": 0, "raise": None,
+            }
         tc = self.to_call()
         can_raise = not p.acted and p.stack > self.current_bet - p.bet
         max_to = p.bet + p.stack
         return {
+            "phase": "bet",
+            "swap": None,
             "fold": tc > 0,
             "check": tc == 0,
             "call": tc > 0,
@@ -152,11 +205,26 @@ class Game:
             "raise": {"min": min(self.current_bet + self.min_raise, max_to), "max": max_to} if can_raise else None,
         }
 
-    def act(self, action: str, amount: int | None = None):
+    def act(self, action: str, amount: int | None = None,
+            give: list[int] | None = None, take: list[int] | None = None):
+        """Joue une action pour le joueur courant.
+
+        `amount` = montant total misé sur la rue (relance « à »).
+        `give`/`take` = indices échangés (main / flop) pendant une phase d'échange.
+        """
         legal = self.legal()
         if legal is None:
             raise IllegalAction("Ce n'est le tour de personne")
         p = self.players[self.current]
+
+        if legal["phase"] == "swap":
+            if action not in ("swap", "check", "stand"):
+                raise IllegalAction("C'est un tour d'échange : seule l'action « swap » est possible")
+            self._do_swap(p, give or [], take or [])
+            p.acted = True
+            return self._advance_turn()
+        if action in ("swap", "stand"):
+            raise IllegalAction("Ce n'est pas un tour d'échange")
 
         if action == "fold":
             if not legal["fold"]:
@@ -198,41 +266,99 @@ class Game:
         p.acted = True
         self._advance_turn()
 
+    def _do_swap(self, p: Player, give, take):
+        """Échange les cartes `give` de la main contre les cartes `take` du flop."""
+        try:
+            give = sorted({int(i) for i in give})
+            take = sorted({int(j) for j in take})
+        except (TypeError, ValueError):
+            raise IllegalAction("Indices d'échange invalides")
+        if len(give) != len(take):
+            raise IllegalAction("Il faut donner autant de cartes qu'on en prend")
+        if len(give) > self.v.max_swap:
+            raise IllegalAction(f"{self.v.max_swap} cartes au maximum par échange")
+        if any(not 0 <= i < len(p.hole) for i in give):
+            raise IllegalAction("Carte à donner inconnue")
+        if any(not 0 <= j < len(self.board) for j in take):
+            raise IllegalAction("Carte du flop inconnue")
+
+        if not give:
+            self._say(f"{p.name} garde ses cartes")
+            return
+        given = [p.hole[i] for i in give]
+        taken = [self.board[j] for j in take]
+        for i, j in zip(give, take):
+            p.hole[i], self.board[j] = self.board[j], p.hole[i]
+        self._say(f"{p.name} échange {' '.join(given)} contre {' '.join(taken)}")
+
     # ------------------------------------------------------------ déroulement
     def _round_done(self) -> bool:
         return all(p.acted and p.bet == self.current_bet
                    for p in self.players if p.can_act)
 
     def _advance_turn(self):
-        contenders = [p for p in self.players if p.in_hand]
-        if len(contenders) == 1:
-            return self._win_uncontested(contenders[0])
+        while True:
+            contenders = [p for p in self.players if p.in_hand]
+            if len(contenders) == 1:
+                return self._win_uncontested(contenders[0])
 
-        if not self._round_done():
-            nxt = self._next(self.current, lambda q: q.can_act and (not q.acted or q.bet < self.current_bet))
-            if nxt is not None:
-                self.current = nxt
-                return
+            if self.phase == "swap":
+                nxt = self._next(self.current, lambda q: q.in_hand and not q.acted)
+                if nxt is not None:
+                    self.current = nxt
+                    return
+                self._open_betting()
+                if self.current is not None:
+                    return
+                # plus personne ne peut miser (tous à tapis) : on enchaîne la suite
+            elif not self._round_done():
+                nxt = self._next(self.current, lambda q: q.can_act and (not q.acted or q.bet < self.current_bet))
+                if nxt is not None:
+                    self.current = nxt
+                    return
 
-        # fin de la rue
-        able = [p for p in contenders if p.can_act]
-        if self.street == "river" or len(able) <= 1:
-            while len(self.board) < 5:  # plus personne ne peut miser : on déroule le board
-                self._deal_street()
-            return self._showdown()
-        self._deal_street()
-        self.current = self._next(self.button, lambda q: q.can_act)
+            # le tour d'enchères est terminé : on passe à la rue suivante
+            last = self.street == self.streets[-1]
+            able = sum(1 for p in contenders if p.can_act)
+            if self.v.swap_streets:
+                # Échange : même à tapis, les joueurs encore en jeu échangent
+                if last:
+                    return self._showdown()
+                self._open_swap()
+                continue
+            if last or able <= 1:
+                while len(self.board) < self.v.final_board:  # plus de mise possible : on déroule le board
+                    self._deal_street()
+                return self._showdown()
+            self._deal_street()
+            self._open_betting()
+            return
 
-    def _deal_street(self):
-        self.street = STREETS[STREETS.index(self.street) + 1]
-        self.deck.pop()  # carte brûlée
-        n = 3 if self.street == "flop" else 1
-        self.board += [self.deck.pop() for _ in range(n)]
+    def _open_betting(self):
+        """Ouvre un tour d'enchères sur la rue courante."""
+        self.phase = "bet"
         for p in self.players:
             p.bet, p.acted = 0, False
         self.current_bet = 0
         self.min_raise = self.bb
         self.n_raises = 0
+        self.current = self._next(self.button, lambda q: q.can_act)
+
+    def _open_swap(self):
+        """Passe à la rue suivante et ouvre sa phase d'échange."""
+        self.street = self.streets[self.streets.index(self.street) + 1]
+        self.phase = "swap"
+        for p in self.players:
+            p.acted = False
+        self._say(f"— {STREET_FR[self.street]} — flop : {' '.join(self.board)}")
+        self.current = self.button  # _advance_turn prendra le premier joueur à sa gauche
+
+    def _deal_street(self):
+        """Hold'em : rue suivante et cartes communes correspondantes."""
+        self.street = self.streets[self.streets.index(self.street) + 1]
+        self.deck.pop()  # carte brûlée
+        n = 3 if self.street == "flop" else 1
+        self.board += [self.deck.pop() for _ in range(n)]
         self._say(f"{STREET_FR[self.street]} : {' '.join(self.board)}")
 
     def _finish(self):
@@ -250,8 +376,9 @@ class Game:
 
     def _showdown(self):
         self.street = "showdown"
+        self.phase = "bet"
         contenders = [p for p in self.players if p.in_hand]
-        scores = {id(p): evaluate(p.hole + self.board) for p in contenders}
+        scores = {id(p): evaluate(self.hand_cards(p)) for p in contenders}
         for p in contenders:
             p.shown = True
 
@@ -301,7 +428,10 @@ class Game:
             })
         legal = self.legal()
         return {
-            "hand_no": self.hand_no, "street": self.street, "board": self.board,
+            "variant": self.v.key, "n_hole": self.v.n_hole, "max_swap": self.v.max_swap,
+            "final_board": self.v.final_board,
+            "hand_no": self.hand_no, "street": self.street, "phase": self.phase,
+            "board": self.board,
             "pot": self.pot, "button": self.button, "current": self.current,
             "current_bet": self.current_bet, "sb": self.sb, "bb": self.bb,
             "players": players, "legal": legal,

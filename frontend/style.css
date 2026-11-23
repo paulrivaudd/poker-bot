@@ -220,3 +220,78 @@ body[data-mode="game"] .board-zone h2 { visibility: hidden; }
 }
 .extra { text-align: center; font-size: .85rem; color: #cfe3d8; margin: .6rem 0 0; }
 label small { font-weight: 400; opacity: .7; }
+
+/* ======================================================================
+   Variante Echange 5 cartes
+   ====================================================================== */
+
+/* Options propres a chaque variante */
+body[data-variant="holdem"] .swap-only { display: none !important; }
+body[data-variant="swap"] .holdem-only { display: none !important; }
+
+/* 5 cartes en main + 3 au flop : on resserre un peu les cases et les jetons de siege */
+body[data-variant="swap"] .hand-zone .slot { width: 56px; height: 80px; }
+body[data-variant="swap"] .slots { gap: .35rem; }
+body[data-variant="swap"] .mini { width: 19px; height: 27px; }
+body[data-variant="swap"] .seat-cards { gap: 1px; }
+body[data-variant="swap"] .mini.face { font-size: .5rem; }
+body[data-variant="swap"] .mini.face .rk { font-size: .6rem; }
+body[data-variant="swap"] .mini.face .st { font-size: .62rem; }
+/* en mode JEU, le libelle du flop indique la rue : on le garde visible */
+body[data-mode="game"][data-variant="swap"] .board-zone h2 { visibility: visible; }
+body[data-variant="swap"] .board-zone { margin-top: 2.6rem; }
+
+/* Cases selectionnees pour un echange (mode JEU) */
+.slot.selected { outline: 3px solid var(--gold); outline-offset: 2px; }
+.hand-zone .slot.selected { transform: translateY(-12px); }
+.board-zone .slot.selected { transform: translateY(-6px); }
+.slot.selected::after {
+  content: "✓"; position: absolute; margin-top: -3.2rem; color: #222;
+  background: var(--gold); border-radius: 50%; width: 18px; height: 18px; font-size: .75rem;
+  display: flex; align-items: center; justify-content: center; box-shadow: 0 1px 4px #0008;
+}
+.slot { position: relative; transition: transform .12s ease-out; }
+
+/* Echange conseille (mode TRICHE) : rouge = a donner, vert = a prendre */
+.slot.hint-give { box-shadow: 0 0 0 3px var(--red), 0 2px 6px #0007; }
+.slot.hint-take { box-shadow: 0 0 0 3px var(--green), 0 2px 6px #0007; }
+
+/* Cartes qui viennent d'etre echangees */
+.slot.swapped { animation: swapflash .5s ease-out; }
+@keyframes swapflash {
+  0% { transform: scale(.7) rotateY(180deg); box-shadow: 0 0 0 4px var(--gold); }
+  60% { transform: scale(1.08); box-shadow: 0 0 0 4px var(--gold); }
+  100% { transform: none; }
+}
+
+/* Panneau du tour d'echange (mode JEU) */
+.g-swap { display: grid; gap: .6rem; background: #0004; border: 2px solid var(--gold);
+          border-radius: 12px; padding: .8rem; }
+.g-swap[hidden] { display: none; }
+.g-swap.disabled { opacity: .45; pointer-events: none; }
+.g-swap-hint { margin: 0; font-size: .9rem; color: #cfe3d8; }
+.g-swap-hint b { color: #fff; }
+.g-swap-row { display: flex; flex-wrap: wrap; gap: .5rem; }
+.g-swap-row .g-btn { flex: 1; min-width: 140px; }
+.g-swap-row #g-swap-best { background: #ffffff22; color: #fff; font-size: .9rem; }
+.g-actions[hidden] { display: none; }
+
+/* Conseil d'echange (mode TRICHE) */
+.swap-advice { background: #0004; border: 2px solid var(--gold); border-radius: 12px;
+               padding: .7rem .9rem; margin-bottom: .8rem; text-align: center; }
+.swap-advice[hidden] { display: none; }
+.sw-title { font-size: 1.05rem; font-weight: 700; display: flex; flex-wrap: wrap;
+            align-items: center; justify-content: center; gap: .3rem; }
+.sw-arrow { color: var(--gold); font-weight: 900; }
+.sw-detail { font-size: .85rem; color: #cfe3d8; margin-top: .35rem; }
+.sw-gain { color: var(--green); font-weight: 800; }
+.chip-card { background: #fff; border-radius: 5px; padding: 1px 6px; font-weight: 800;
+             box-shadow: 0 1px 3px #0007; font-size: .95rem; }
+
+@media (max-width: 640px) {
+  .slot { width: 42px; height: 60px; }
+  .hand-zone .slot, body[data-variant="swap"] .hand-zone .slot { width: 46px; height: 66px; }
+  .slot .rk, .face .rk { font-size: 1rem; }
+  .slot .st, .face .st { font-size: 1.15rem; }
+  .g-swap-row .g-btn { min-width: 0; }
+}

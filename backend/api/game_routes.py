@@ -3,6 +3,7 @@ import uuid
 
 from flask import Blueprint, jsonify, request
 
+from engine.variants import DEFAULT_VARIANT, VARIANTS
 from game import Game, IllegalAction, bot_action
 
 game_bp = Blueprint("game", __name__)
@@ -31,9 +32,13 @@ def _view(gid, g):
 @game_bp.post("/new")
 def new_game():
     data = request.get_json(silent=True) or {}
+    key = data.get("variant") or DEFAULT_VARIANT
+    if key not in VARIANTS:
+        return _err(f"Variante inconnue : {key}")
+    v = VARIANTS[key]
     players = data.get("players")
-    if not isinstance(players, list) or not 2 <= len(players) <= 10:
-        return _err("Il faut entre 2 et 10 joueurs")
+    if not isinstance(players, list) or not 2 <= len(players) <= v.max_players:
+        return _err(f"Il faut entre 2 et {v.max_players} joueurs pour « {v.name} »")
     try:
         seats = [(str(p.get("name") or f"Joueur {i + 1}")[:16], bool(p.get("bot"))) for i, p in enumerate(players)]
         stack = int(data.get("stack", 1000))
@@ -47,7 +52,7 @@ def new_game():
     if len(GAMES) >= MAX_GAMES:
         GAMES.pop(next(iter(GAMES)))
     gid = uuid.uuid4().hex[:8]
-    g = Game(seats, stack, sb, bb)
+    g = Game(seats, stack, sb, bb, variant=key)
     g.start_hand()
     GAMES[gid] = g
     return _view(gid, g)
@@ -74,7 +79,8 @@ def action(gid):
         return _err("C'est au tour d'un ordinateur")
     try:
         amount = data.get("amount")
-        g.act(str(data.get("action")), int(amount) if amount is not None else None)
+        g.act(str(data.get("action")), int(amount) if amount is not None else None,
+              give=data.get("give"), take=data.get("take"))
     except (IllegalAction, ValueError, TypeError) as e:
         return _err(str(e))
     return _view(gid, g)
@@ -89,7 +95,7 @@ def bot(gid):
         return _err("Partie introuvable", 404)
     if g.current is None or not g.players[g.current].is_bot:
         return _err("Ce n'est pas au tour d'un ordinateur")
-    g.act(*bot_action(g))
+    g.act(**bot_action(g))
     return _view(gid, g)
 
 

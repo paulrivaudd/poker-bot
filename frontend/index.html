@@ -6,7 +6,7 @@
   <title>Poker Bot</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body data-mode="cheat">
+<body data-mode="cheat" data-variant="holdem">
   <main>
     <header>
       <h1>♠ Poker Bot</h1>
@@ -59,7 +59,7 @@
         <div class="banner game-only" id="banner" hidden></div>
         <div class="deck" id="deck"><div class="card-back"></div><div class="card-back"></div><div class="card-back"></div></div>
         <div class="zone board-zone">
-          <h2>Board</h2>
+          <h2 id="board-label">Board</h2>
           <div class="slots" id="board-slots"></div>
         </div>
         <div class="zone hand-zone">
@@ -97,10 +97,16 @@
       <label>Joueurs qui parlent après moi
         <input id="players_behind" type="number" min="0" max="9" value="0">
       </label>
-      <label><span>Tapis effectif <small>(vide = ignoré)</small></span>
+      <label class="swap-only"><span>Échange encore possible ?</span>
+        <select id="can_swap">
+          <option value="1" selected>Oui : il reste un tour d'échange</option>
+          <option value="0">Non : ma main est figée</option>
+        </select>
+      </label>
+      <label class="holdem-only"><span>Tapis effectif <small>(vide = ignoré)</small></span>
         <input id="effective_stack" type="number" min="0" step="any" placeholder="ex. 1000">
       </label>
-      <label><span>Part du tapis si brelan : <b id="if-val">50 %</b></span>
+      <label class="holdem-only"><span>Part du tapis si brelan : <b id="if-val">50 %</b></span>
         <input id="implied_fraction" type="range" min="0" max="100" value="50">
       </label>
       <label><span>Fold equity par adversaire : <b id="fe-val">30 %</b></span>
@@ -124,6 +130,16 @@
 
     <!-- ===== Mode JEU ===== -->
     <section id="game-ui" class="game-only">
+      <!-- Tour d'échange (variante Échange 5 cartes) -->
+      <div class="g-swap" id="g-swap" hidden>
+        <p class="g-swap-hint" id="g-swap-hint"></p>
+        <div class="g-swap-row">
+          <button id="g-swap-btn" class="g-btn raise">Échanger</button>
+          <button id="g-swap-keep" class="g-btn call">Garder mes cartes</button>
+          <button id="g-swap-best">💡 Meilleur échange</button>
+        </div>
+      </div>
+      <!-- Tour d'enchères -->
       <div class="g-actions" id="g-actions">
         <button id="g-fold" class="g-btn fold">Se coucher</button>
         <button id="g-call" class="g-btn call">Suivre</button>
@@ -151,6 +167,7 @@
     </section>
 
     <section id="result" class="cheat-only" hidden>
+      <div class="swap-advice" id="r-swap" hidden></div>
       <div class="reco" id="r-reco"></div>
       <p class="hand-name" id="r-hand-name"></p>
 

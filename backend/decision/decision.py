@@ -1,5 +1,10 @@
 """Aide à la décision (pôle B). Formules : voir docs/contrats.md.
 
+Ce module ne reçoit que des nombres (équité, pot, mise à suivre, tapis…) et
+n'importe rien du reste du projet : il sert donc aux deux variantes sans
+changement. Seules les cotes implicites ci-dessous sont propres au Hold'em ;
+en variante Échange on appelle `analyze` avec `hand=None`, ce qui les désactive.
+
 Conventions : `pot` = ce qu'il y a déjà au milieu (mises adverses comprises),
 `to_call` = montant à ajouter pour suivre, `raise_size` = montant total ajouté
 par le héros s'il relance (> to_call). Les EV sont des gains nets à partir de

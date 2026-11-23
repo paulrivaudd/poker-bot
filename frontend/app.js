@@ -3,20 +3,56 @@ const USE_MOCK = false;  // true : pas besoin du back-end
 const API_URL = location.port === "5000" ? "/api/analyze" : "http://localhost:5000/api/analyze";
 
 const RANKS = "AKQJT98765432";
-const SUITS = { s: "♠\uFE0E", h: "♥\uFE0E", d: "♦\uFE0E", c: "♣\uFE0E" };
+const SUITS = { s: "♠︎", h: "♥︎", d: "♦︎", c: "♣︎" };
 const RED = new Set(["h", "d"]);
 
 const $ = (id) => document.getElementById(id);
 const pct = (x) => (100 * x).toFixed(1) + " %";
 const fmt = (x) => (x >= 0 ? "+" : "") + x.toFixed(1);
+const signedPct = (x) => (x >= 0 ? "+" : "−") + pct(Math.abs(x));
 
-// État : 2 cases main + 5 cases board
-const state = { hand: [null, null], board: [null, null, null, null, null], active: { zone: "hand", i: 0 } };
+// ---------- Variantes (doit rester aligné sur backend/engine/variants.py) ----------
+const VARIANTS = {
+  holdem: {
+    key: "holdem", name: "Texas Hold'em", hole: 2, board: 5, maxSwap: 0, maxPlayers: 10,
+    boardSizes: [0, 3, 4, 5], boardLabel: "Board",
+    sub: "Texas Hold'em No-Limit — aide à la décision",
+  },
+  swap: {
+    key: "swap", name: "Échange 5 cartes", hole: 5, board: 3, maxSwap: 3, maxPlayers: 9,
+    boardSizes: [0, 3], boardLabel: "Flop d'échange",
+    sub: "Échange 5 cartes — aide à la décision",
+  },
+};
+let VARIANT = VARIANTS.holdem;
 
+// État : `hole` cases pour la main + `board` cases pour les cartes communes
+const state = { hand: [], board: [], active: { zone: "hand", i: 0 }, swapHint: null };
+
+const blank = (n) => Array(n).fill(null);
 const label = (c) => (c[0] === "T" ? "10" : c[0]) + SUITS[c[1]];
 const colorClass = (c) => (RED.has(c[1]) ? "red" : "black");
 const faceHTML = (c) => `<span class="rk">${c[0] === "T" ? "10" : c[0]}</span><span class="st">${SUITS[c[1]]}</span>`;
 const used = () => new Set([...state.hand, ...state.board].filter(Boolean));
+
+function resetCards() {
+  state.hand = blank(VARIANT.hole);
+  state.board = blank(VARIANT.board);
+  state.swapHint = null;
+}
+
+function setVariant(key) {
+  VARIANT = VARIANTS[key] || VARIANTS.holdem;
+  document.body.dataset.variant = VARIANT.key;
+  $("board-label").textContent = VARIANT.boardLabel;
+  const max = VARIANT.maxPlayers - 1;
+  for (const id of ["n_opponents", "players_behind"]) {
+    $(id).max = max;
+    if (Number($(id).value) > max) $(id).value = max;
+  }
+  resetCards();
+  oppCards = [];
+}
 
 function nextEmpty() {
   const i = state.hand.indexOf(null);
@@ -35,10 +71,20 @@ function renderSlots() {
       d.className = "slot";
       if (c) { d.classList.add("filled", colorClass(c)); d.innerHTML = faceHTML(c); }
       if (state.active && state.active.zone === zone && state.active.i === i) d.classList.add("active");
+      // mode JEU : sélection des cartes pendant un tour d'échange (voir game.js)
+      if (typeof slotSelected === "function" && slotSelected(zone, i)) d.classList.add("selected");
+      // mode TRICHE : cartes de l'échange conseillé
+      const hint = state.swapHint;
+      if (hint && zone === "hand" && hint.give.includes(i)) d.classList.add("hint-give");
+      if (hint && zone === "board" && hint.take.includes(i)) d.classList.add("hint-take");
       d.onclick = () => {
-        if (document.body.dataset.mode === "game") return;
+        if (document.body.dataset.mode === "game") {
+          if (typeof gameSlotClick === "function") gameSlotClick(zone, i);
+          return;
+        }
         if (c) state[zone][i] = null;
         state.active = { zone, i };
+        state.swapHint = null;
         render();
       };
       el.appendChild(d);
@@ -62,6 +108,7 @@ function renderPicker() {
         if (!target) return;
         state[target.zone][target.i] = c;
         state.active = nextEmpty();
+        state.swapHint = null;
         render();
       };
       el.appendChild(d);
@@ -85,13 +132,18 @@ function boardCount() { return state.board.filter(Boolean).length; }
 
 function compactBoard() {
   const b = state.board.filter(Boolean);
-  state.board = [...b, ...Array(5 - b.length).fill(null)];
+  state.board = [...b, ...blank(VARIANT.board - b.length)];
 }
 
 function updateDealButton() {
+  const btn = $("deal-next");
+  if (VARIANT.key === "swap") {   // le flop d'échange fait toujours 3 cartes
+    btn.textContent = "🎲 Flop";
+    btn.disabled = false;
+    return;
+  }
   const n = boardCount();
   const idx = n === 0 ? 0 : n === 3 ? 1 : n === 4 ? 2 : n === 5 ? 3 : 0;
-  const btn = $("deal-next");
   btn.textContent = STREETS[idx];
   btn.disabled = n === 5;
 }
@@ -146,7 +198,7 @@ async function flyCard(zone, i, card) {
 }
 
 // ---------- Adversaires ----------
-const nOpp = () => Math.min(9, Math.max(1, Number($("n_opponents").value) || 1));
+const nOpp = () => Math.min(VARIANT.maxPlayers - 1, Math.max(1, Number($("n_opponents").value) || 1));
 let oppCards = [];  // nombre de cartes (face cachée) devant chaque adversaire
 
 // Positions sur l'ellipse : moitié à gauche, moitié à droite, espacées à distance égale
@@ -186,7 +238,8 @@ function renderSeats(animate = false) {
     s.className = "seat" + (animate ? " pop" : "");
     s.style.left = p.left + "%"; s.style.top = p.top + "%";
     if (animate) s.style.animationDelay = k * 70 + "ms";
-    const cards = [0, 1].map((j) => `<div class="mini ${j < (oppCards[k] || 0) ? "card-back" : "empty"}"></div>`).join("");
+    const cards = Array.from({ length: VARIANT.hole }, (_, j) =>
+      `<div class="mini ${j < (oppCards[k] || 0) ? "card-back" : "empty"}"></div>`).join("");
     s.innerHTML = `<div class="who"><div class="avatar">J${k + 1}</div><div class="seat-name">Joueur ${k + 1}</div></div><div class="seat-cards">${cards}</div>`;
     el.appendChild(s);
   }
@@ -227,6 +280,7 @@ async function animateDeal(targets) {
   setDealButtons(true);
   const cards = drawRandom(targets.filter((t) => t.seat === undefined).length);
   state.active = null;
+  state.swapHint = null;
   renderSlots();
   try {
     let c = 0;
@@ -245,15 +299,21 @@ async function animateDeal(targets) {
 function afterDeal() {
   state.active = nextEmpty();
   render();
-  if ($("auto").checked && state.hand.every(Boolean)) runAnalysis();
+  if ($("auto").checked && state.hand.every(Boolean) && VARIANT.boardSizes.includes(boardCount())) runAnalysis();
 }
 
 function dealHand() {
-  state.hand = [null, null];
-  animateDeal([{ zone: "hand", i: 0 }, { zone: "hand", i: 1 }]);
+  state.hand = blank(VARIANT.hole);
+  animateDeal(state.hand.map((_, i) => ({ zone: "hand", i })));
 }
 
 function dealNext() {
+  if (VARIANT.key === "swap") {   // on refait simplement les 3 cartes du flop
+    state.board = blank(VARIANT.board);
+    render();
+    animateDeal(state.board.map((_, i) => ({ zone: "board", i })));
+    return;
+  }
   compactBoard();
   const n = boardCount();
   if (n === 5) return;
@@ -267,17 +327,18 @@ function dealNext() {
 }
 
 function newDeal() {
-  state.hand = [null, null];
-  state.board = [null, null, null, null, null];
+  resetCards();
   $("result").hidden = true;
   oppCards = [];
   renderSeats();
   render();
   const targets = [];
-  for (let round = 0; round < 2; round++) {
+  for (let round = 0; round < VARIANT.hole; round++) {
     for (let k = 0; k < nOpp(); k++) targets.push({ seat: k });
     targets.push({ zone: "hand", i: round });
   }
+  // variante Échange : le flop commun est posé juste après la donne
+  if (VARIANT.key === "swap") state.board.forEach((_, i) => targets.push({ zone: "board", i }));
   animateDeal(targets);
 }
 
@@ -295,11 +356,34 @@ async function callApi(payload) {
   return data;
 }
 
+// Conseil d'échange (variante Échange) : cartes à donner, cartes à prendre, gain d'équité.
+function renderSwapAdvice(d) {
+  const box = $("r-swap");
+  const s = d.swap;
+  if (!s) { box.hidden = true; state.swapHint = null; return; }
+  box.hidden = false;
+  state.swapHint = { give: s.give, take: s.take };
+  const chips = (list) => list.map((c) => `<span class="chip-card ${colorClass(c)}">${label(c)}</span>`).join("");
+  if (!s.give.length) {
+    box.innerHTML = `<div class="sw-title">Garde tes 5 cartes</div>
+      <div class="sw-detail">Aucun échange n'améliore ta main (<b>${s.hand_name}</b>).</div>`;
+    return;
+  }
+  box.innerHTML = `<div class="sw-title">Donne ${chips(s.given)} <span class="sw-arrow">→</span> prends ${chips(s.taken)}</div>
+    <div class="sw-detail"><b>${s.hand_name_before}</b> → <b>${s.hand_name}</b> ·
+      équité ${pct(s.equity_before)} → ${pct(d.equity)}
+      <span class="sw-gain">${signedPct(s.gain)}</span></div>`;
+}
+
 function renderResult(d) {
+  renderSwapAdvice(d);
+  renderSlots();
+
   const reco = $("r-reco");
   reco.textContent = d.recommendation.toUpperCase();
   reco.className = "reco " + d.recommendation;
-  $("r-hand-name").textContent = d.hand_name ? "Main actuelle : " + d.hand_name : "Préflop";
+  const apres = d.swap && d.swap.give.length ? " (après échange)" : "";
+  $("r-hand-name").textContent = d.hand_name ? "Main actuelle : " + d.hand_name + apres : "Préflop";
 
   $("bar-win").style.width = pct(d.win).replace(" ", "");
   $("bar-tie").style.width = pct(d.tie).replace(" ", "");
@@ -336,32 +420,45 @@ function renderResult(d) {
   $("result").hidden = false;
 }
 
+function analyzePayload(hand, board) {
+  return {
+    variant: VARIANT.key, hand, board,
+    n_opponents: Number($("n_opponents").value),
+    pot: Number($("pot").value),
+    to_call: Number($("to_call").value),
+    n_sims: Number($("n_sims").value),
+    raise_size: $("raise_size").value === "" ? null : Number($("raise_size").value),
+    fold_equity: Number($("fold_equity").value) / 100,
+    players_behind: Math.min(Number($("players_behind").value) || 0, Number($("n_opponents").value)),
+    effective_stack: $("effective_stack").value === "" ? null : Number($("effective_stack").value),
+    implied_fraction: Number($("implied_fraction").value) / 100,
+    can_swap: $("can_swap").value === "1",
+  };
+}
+
 async function runAnalysis() {
   const status = $("status");
   const btn = $("analyze");
   status.className = "";
   const hand = state.hand.filter(Boolean);
   const board = state.board.filter(Boolean);
-  if (hand.length !== 2) { status.className = "error"; status.textContent = "Choisis 2 cartes pour ta main."; return; }
-  if (![0, 3, 4, 5].includes(board.length)) {
-    status.className = "error"; status.textContent = "Le board doit avoir 0, 3, 4 ou 5 cartes."; return;
+  if (hand.length !== VARIANT.hole) {
+    status.className = "error";
+    status.textContent = `Choisis ${VARIANT.hole} cartes pour ta main.`;
+    return;
+  }
+  if (!VARIANT.boardSizes.includes(board.length)) {
+    status.className = "error";
+    status.textContent = VARIANT.key === "swap"
+      ? "Le flop d'échange doit avoir 3 cartes (ou aucune)."
+      : "Le board doit avoir 0, 3, 4 ou 5 cartes.";
+    return;
   }
 
   status.textContent = "Simulation en cours…";
   btn.disabled = true;
   try {
-    const d = await callApi({
-      hand, board,
-      n_opponents: Number($("n_opponents").value),
-      pot: Number($("pot").value),
-      to_call: Number($("to_call").value),
-      n_sims: Number($("n_sims").value),
-      raise_size: $("raise_size").value === "" ? null : Number($("raise_size").value),
-      fold_equity: Number($("fold_equity").value) / 100,
-      players_behind: Math.min(Number($("players_behind").value) || 0, Number($("n_opponents").value)),
-      effective_stack: $("effective_stack").value === "" ? null : Number($("effective_stack").value),
-      implied_fraction: Number($("implied_fraction").value) / 100,
-    });
+    const d = await callApi(analyzePayload(hand, board));
     status.textContent = "";
     renderResult(d);
   } catch (err) {
@@ -382,8 +479,7 @@ $("deal-hand").onclick = dealHand;
 $("deal-next").onclick = dealNext;
 
 $("reset").onclick = () => {
-  state.hand = [null, null];
-  state.board = [null, null, null, null, null];
+  resetCards();
   state.active = { zone: "hand", i: 0 };
   $("result").hidden = true;
   $("status").textContent = "";
@@ -392,7 +488,7 @@ $("reset").onclick = () => {
   render();
 };
 
-// ---------- Écran de départ (choix du mode) ----------
+// ---------- Écran de départ : variante, puis mode, puis options ----------
 const SETUP_DEFAULTS = { stack: 1000, sb: 5, bb: 10 };
 
 function setupScreen(html, back) {
@@ -402,24 +498,47 @@ function setupScreen(html, back) {
   $("setup").hidden = false;
 }
 
+// 1) choix de la variante de poker
 function openSetup() {
   setupScreen(`
     <h2>♠ Poker Bot</h2>
+    <p>Choisis ta variante de poker</p>
+    <div class="modes">
+      <button class="mode-card" id="v-holdem"><span>🂡🂮</span><b>TEXAS HOLD'EM</b>
+        <small>2 cartes en main, un board commun de 5 cartes (flop, turn, river).</small></button>
+      <button class="mode-card" id="v-swap"><span>🖐️</span><b>ÉCHANGE 5 CARTES</b>
+        <small>5 cartes en main et un flop commun de 3 cartes : à ton tour, tu échanges
+        jusqu'à 3 cartes avec le flop. Ta main = tes 5 cartes.</small></button>
+    </div>`);
+  $("v-holdem").onclick = () => chooseVariant("holdem");
+  $("v-swap").onclick = () => chooseVariant("swap");
+}
+
+function chooseVariant(key) {
+  setVariant(key);
+  setupMode();
+}
+
+// 2) choix du mode (les deux variantes ont exactement les mêmes options)
+function setupMode() {
+  setupScreen(`
+    <h2>${VARIANT.name}</h2>
     <p>Choisis un mode</p>
     <div class="modes">
       <button class="mode-card" id="m-cheat"><span>🕵️</span><b>TRICHE</b>
-        <small>Entre tes cartes (et le board) : le bot te dit quoi faire.</small></button>
+        <small>Entre tes cartes (et le ${VARIANT.key === "swap" ? "flop" : "board"}) : le bot te dit quoi faire.</small></button>
       <button class="mode-card" id="m-game"><span>🃏</span><b>JEU</b>
         <small>Une vraie partie : contre l'ordinateur ou entre amis.</small></button>
-    </div>`);
+    </div>`, openSetup);
   $("m-cheat").onclick = setupCheat;
   $("m-game").onclick = setupGameKind;
 }
 
 function setupCheat() {
-  setupScreen(`<h2>Mode TRICHE</h2><p>Combien d'adversaires autour de toi ?</p><div class="setup-grid" id="setup-grid"></div>`, openSetup);
+  setupScreen(`<h2>Mode TRICHE — ${VARIANT.name}</h2>
+    <p>Combien d'adversaires autour de toi ?</p><div class="setup-grid" id="setup-grid"></div>`, setupMode);
   const grid = $("setup-grid");
-  for (let n = 1; n <= 9; n++) {
+  for (let n = 1; n <= VARIANT.maxPlayers - 1; n++) {
     const b = document.createElement("button");
     b.innerHTML = `${n}<small>${n === 1 ? "heads-up" : n + 1 + " joueurs"}</small>`;
     b.onclick = () => enterCheat(n);
@@ -429,13 +548,13 @@ function setupCheat() {
 
 function enterCheat(n) {
   document.body.dataset.mode = "cheat";
-  $("subtitle").textContent = "Mode TRICHE — entre ta main, le bot te dit quoi faire";
+  $("subtitle").textContent = `Mode TRICHE — ${VARIANT.name} — entre ta main, le bot te dit quoi faire`;
   $("hand-label").textContent = "Ma main";
   $("banner").hidden = true;
+  $("result").hidden = true;
   $("n_opponents").value = n;
   $("setup").hidden = true;
-  state.hand = [null, null];
-  state.board = [null, null, null, null, null];
+  resetCards();
   state.active = { zone: "hand", i: 0 };
   oppCards = [];
   renderSeats(true);
@@ -444,11 +563,11 @@ function enterCheat(n) {
 
 function setupGameKind() {
   setupScreen(`
-    <h2>Mode JEU</h2><p>Avec qui ?</p>
+    <h2>Mode JEU — ${VARIANT.name}</h2><p>Avec qui ?</p>
     <div class="modes">
       <button class="mode-card" id="k-solo"><span>🤖</span><b>Solo</b><small>Toi contre des joueurs ordinateur.</small></button>
       <button class="mode-card" id="k-local"><span>👥</span><b>Multijoueur local</b><small>Entre amis, sur le même ordinateur, chacun son tour.</small></button>
-    </div>`, openSetup);
+    </div>`, setupMode);
   $("k-solo").onclick = setupSolo;
   $("k-local").onclick = setupLocal;
 }
@@ -466,11 +585,12 @@ const stakesHTML = () => `
 const readStakes = () => ({ stack: Number($("f-stack").value), sb: Number($("f-sb").value), bb: Number($("f-bb").value) });
 
 function setupSolo() {
+  const maxBots = VARIANT.maxPlayers - 1;
   setupScreen(`
-    <h2>Solo</h2>
+    <h2>Solo — ${VARIANT.name}</h2>
     <div class="form">
       <label>Ton prénom <input id="f-name" maxlength="16" value="Moi"></label>
-      <label>Joueurs ordinateur <select id="f-bots">${optionList(1, 9, 3)}</select></label>
+      <label>Joueurs ordinateur <select id="f-bots">${optionList(1, maxBots, Math.min(3, maxBots))}</select></label>
       ${stakesHTML()}
       <button class="primary" id="f-go">Lancer la partie</button>
     </div>`, setupGameKind);
@@ -479,15 +599,16 @@ function setupSolo() {
     const players = [{ name: $("f-name").value.trim() || "Moi", bot: false }];
     for (let k = 1; k <= n; k++) players.push({ name: "Bot " + k, bot: true });
     $("setup").hidden = true;
-    startGame({ mode: "solo", players, ...readStakes() });
+    startGame({ mode: "solo", players, variant: VARIANT.key, ...readStakes() });
   };
 }
 
 function setupLocal() {
+  const maxP = VARIANT.maxPlayers;
   setupScreen(`
-    <h2>Multijoueur local</h2>
+    <h2>Multijoueur local — ${VARIANT.name}</h2>
     <div class="form">
-      <label>Nombre de joueurs humains <select id="f-humans">${optionList(2, 8, 2)}</select></label>
+      <label>Nombre de joueurs humains <select id="f-humans">${optionList(2, maxP - 1, 2)}</select></label>
       <div id="f-names" class="names"></div>
       <label>Joueurs ordinateur en plus <select id="f-bots"></select></label>
       ${stakesHTML()}
@@ -499,7 +620,7 @@ function setupLocal() {
     $("f-names").innerHTML = Array.from({ length: h }, (_, k) =>
       `<input maxlength="16" placeholder="Joueur ${k + 1}" value="${old[k] || ""}">`).join("");
     const cur = Number($("f-bots").value) || 0;
-    $("f-bots").innerHTML = optionList(0, 10 - h, Math.min(cur, 10 - h));
+    $("f-bots").innerHTML = optionList(0, maxP - h, Math.min(cur, maxP - h));
   };
   $("f-humans").onchange = names;
   names();
@@ -508,7 +629,7 @@ function setupLocal() {
       .map((inp, k) => ({ name: inp.value.trim() || `Joueur ${k + 1}`, bot: false }));
     for (let k = 1; k <= Number($("f-bots").value); k++) players.push({ name: "Bot " + k, bot: true });
     $("setup").hidden = true;
-    startGame({ mode: "local", players, ...readStakes() });
+    startGame({ mode: "local", players, variant: VARIANT.key, ...readStakes() });
   };
 }
 
@@ -519,10 +640,12 @@ window.addEventListener("resize", () => {
 });
 $("n_opponents").oninput = () => {
   const n = nOpp();
-  oppCards = oppCards.slice(0, n).concat(Array(Math.max(0, n - oppCards.length)).fill(state.hand.every(Boolean) ? 2 : 0));
+  oppCards = oppCards.slice(0, n)
+    .concat(Array(Math.max(0, n - oppCards.length)).fill(state.hand.every(Boolean) ? VARIANT.hole : 0));
   renderSeats(true);
 };
 
+setVariant("holdem");
 renderSeats();
 render();
 openSetup();

@@ -80,7 +80,7 @@ def action(gid):
     try:
         amount = data.get("amount")
         g.act(str(data.get("action")), int(amount) if amount is not None else None,
-              give=data.get("give"), take=data.get("take"))
+              discard=data.get("discard"))
     except (IllegalAction, ValueError, TypeError) as e:
         return _err(str(e))
     return _view(gid, g)

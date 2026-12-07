@@ -1,14 +1,14 @@
 """Calcul d'équité par Monte Carlo (pôle A).
 
-Le même code sert aux deux variantes (voir `engine/variants.py`), via trois
-paramètres dont les valeurs par défaut sont celles du Hold'em :
+Sert au Hold'em. La variante « Poker 5 cartes » a son propre Monte Carlo dans
+`engine/draw.py`, car il faut y simuler le tirage du héros et des adversaires.
+Trois paramètres gardent ce module général (valeurs par défaut = Hold'em) :
 
-- `n_hole`      : cartes privées de chaque adversaire (2 au Hold'em, 5 en Échange) ;
-- `final_board` : cartes communes comptant dans la main de tout le monde
-                  (5 au Hold'em, 0 en Échange) ; celles qui manquent sont tirées ;
+- `n_hole`      : cartes privées de chaque adversaire ;
+- `final_board` : cartes communes comptant dans la main de tout le monde ;
+                  celles qui manquent sont tirées ;
 - `dead`        : cartes connues qui ne comptent dans la main de personne et sont
-                  simplement retirées du paquet. C'est le flop d'échange de la
-                  variante Échange, où la main d'un joueur est ses 5 cartes seules.
+                  simplement retirées du paquet.
 """
 import math
 import random

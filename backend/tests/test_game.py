@@ -107,149 +107,157 @@ def test_vue_cache_les_cartes_adverses():
     assert g.view()["players"][0]["hole"] is None
 
 
-# ---------- variante Echange 5 cartes ----------
-def swap_table(n=3, **kw):
-    g = Game([(f"P{i}", False) for i in range(n)], seed=4, variant="swap", **kw)
+# ---------- variante Poker 5 cartes (tirage dans la pioche) ----------
+def draw_table(n=3, **kw):
+    g = Game([(f"P{i}", False) for i in range(n)], seed=4, variant="draw", **kw)
     g.start_hand()
     return g
 
 
-def _best(g):
-    """Meilleur echange pour le joueur courant."""
-    from engine import best_swap
-    p = g.players[g.current]
-    s = best_swap(p.hole, g.board, g.legal()["swap"]["max"])
-    return s["give"], s["take"]
+def to_draw(g):
+    """Amene la main jusqu'au tour de tirage (tout le monde checke ou suit)."""
+    while g.phase != "draw":
+        g.act("check" if g.legal()["check"] else "call")
 
 
-def play_swap_hand(g, action="check"):
-    """Deroule une main : tout le monde checke/suit et joue son meilleur echange."""
-    steps = 0
-    while not g.hand_over:
-        L = g.legal()
-        if L["phase"] == "swap":
-            give, take = _best(g)
-            g.act("swap", give=give, take=take)
-        else:
-            g.act(action if (action != "check" or L["check"]) else "call")
-        steps += 1
-        assert steps < 200, "la main ne se termine pas"
-    return g
+def all_cards(g):
+    return [c for p in g.players for c in p.hole] + g.deck + g.muck
 
 
-def test_swap_donne_cinq_cartes_et_un_flop():
-    g = swap_table()
+def test_draw_donne_cinq_cartes_sans_board():
+    g = draw_table()
     assert all(len(p.hole) == 5 for p in g.players)
-    assert len(g.board) == 3 and g.street == "deal" and g.phase == "bet"
-    cartes = [c for p in g.players for c in p.hole] + g.board
-    assert len(cartes) == len(set(cartes)) == 18
+    assert g.board == [] and g.street == "deal" and g.phase == "bet"
+    cartes = [c for p in g.players for c in p.hole]
+    assert len(cartes) == len(set(cartes)) == 15
 
 
-def test_swap_rues_et_phases_dans_l_ordre():
-    g = swap_table()
+def test_draw_rues_et_phases_dans_l_ordre():
+    g = draw_table()
     vus = []
     while not g.hand_over:
         vus.append((g.street, g.phase))
         L = g.legal()
-        if L["phase"] == "swap":
-            g.act("swap", give=[], take=[])   # tout le monde garde ses cartes
+        if L["phase"] == "draw":
+            g.act("draw", discard=[])   # tout le monde est servi
         else:
             g.act("check" if L["check"] else "call")
     ordre = [x for i, x in enumerate(vus) if i == 0 or vus[i - 1] != x]
-    assert ordre == [("deal", "bet"), ("swap1", "swap"), ("swap1", "bet"),
-                     ("swap2", "swap"), ("swap2", "bet")]
+    assert ordre == [("deal", "bet"), ("draw", "draw"), ("draw", "bet")]
     assert g.street == "showdown"
 
 
-def test_swap_echange_les_cartes_et_laisse_le_flop_a_trois():
-    g = swap_table()
-    avant = sorted([c for p in g.players for c in p.hole] + g.board)
-    while g.phase != "swap":
-        g.act("check" if g.legal()["check"] else "call")
+def test_draw_remplace_les_cartes_jetees_par_la_pioche():
+    g = draw_table()
+    to_draw(g)
     p = g.players[g.current]
-    main_avant, flop_avant = list(p.hole), list(g.board)
-    g.act("swap", give=[0, 1], take=[0, 1])
-    assert p.hole[0] == flop_avant[0] and p.hole[1] == flop_avant[1]
-    assert g.board[0] == main_avant[0] and g.board[1] == main_avant[1]
-    assert len(g.board) == 3 and len(p.hole) == 5
-    assert sorted([c for q in g.players for c in q.hole] + g.board) == avant
+    avant = list(p.hole)
+    sommet = g.deck[-3:]
+    g.act("draw", discard=[0, 2, 4])
+    assert p.hole[1] == avant[1] and p.hole[3] == avant[3]          # cartes gardees
+    assert sorted([p.hole[0], p.hole[2], p.hole[4]]) == sorted(sommet)   # tirees de la pioche
+    assert p.drew == 3 and sorted(p.discards) == sorted([avant[0], avant[2], avant[4]])
+    assert len(set(all_cards(g))) == len(all_cards(g)) == 52       # rien de cree ni de perdu
+    assert g.board == []
 
 
-def test_swap_echanges_illegaux():
-    g = swap_table()
-    while g.phase != "swap":
-        g.act("check" if g.legal()["check"] else "call")
-    for kw in [{"give": [0, 1], "take": [0]},        # pas le meme nombre
-               {"give": [0, 1, 2, 3], "take": [0, 1, 2]},   # plus de 3 cartes
-               {"give": [0], "take": [7]},           # carte du flop inconnue
-               {"give": [9], "take": [0]},           # carte de la main inconnue
-               {"give": ["x"], "take": [0]}]:        # indices invalides
-        with pytest.raises(IllegalAction):
-            g.act("swap", **kw)
-    with pytest.raises(IllegalAction):               # on ne mise pas pendant un echange
-        g.act("raise", 100)
+def test_draw_on_peut_jeter_ses_cinq_cartes():
+    g = draw_table()
+    to_draw(g)
+    p = g.players[g.current]
+    avant = set(p.hole)
+    g.act("draw", discard=[0, 1, 2, 3, 4])
+    assert not avant & set(p.hole) and p.drew == 5
 
 
-def test_swap_pas_d_echange_pendant_les_encheres():
-    g = swap_table()
-    assert g.phase == "bet"
-    with pytest.raises(IllegalAction):
-        g.act("swap", give=[0], take=[0])
-
-
-def test_swap_main_complete_jusqu_au_showdown():
-    g = swap_table()
-    play_swap_hand(g)
-    assert g.hand_over and g.street == "showdown"
-    assert all(r["hand_name"] for r in g.results)
-    assert sum(p.stack for p in g.players) == 3000
+def test_draw_pioche_vide_on_remelange_les_cartes_jetees():
+    g = Game([(f"P{i}", False) for i in range(7)], seed=1, variant="draw")
+    g.start_hand()
+    to_draw(g)
+    jetees = []
+    while g.phase == "draw":                       # 7 joueurs x 5 cartes > 17 cartes en pioche
+        p = g.players[g.current]
+        jete = list(p.hole)
+        g.act("draw", discard=[0, 1, 2, 3, 4])
+        assert not set(jete) & set(p.hole)         # on ne recupere jamais ses propres cartes
+        jetees.append(jete)
+        cartes = all_cards(g)
+        assert len(cartes) == len(set(cartes)) == 52
     assert all(len(p.hole) == 5 for p in g.players)
 
 
-def test_swap_main_evaluee_sur_les_cinq_cartes_seules():
-    """Le flop d'echange ne compte dans la main de personne."""
-    g = swap_table(n=2)
+def test_draw_tirages_illegaux():
+    g = draw_table()
+    to_draw(g)
+    for d in ([0, 1, 2, 3, 4, 5], [9], ["x"]):
+        with pytest.raises(IllegalAction):
+            g.act("draw", discard=d)
+    with pytest.raises(IllegalAction):               # on ne mise pas pendant un tirage
+        g.act("raise", 100)
+
+
+def test_draw_pas_de_tirage_pendant_les_encheres():
+    g = draw_table()
+    assert g.phase == "bet"
+    with pytest.raises(IllegalAction):
+        g.act("draw", discard=[0])
+
+
+def test_draw_main_complete_jusqu_au_showdown():
+    g = draw_table()
+    steps = 0
+    while not g.hand_over:
+        L = g.legal()
+        if L["phase"] == "draw":
+            g.act("draw", discard=[0, 1])
+        else:
+            g.act("check" if L["check"] else "call")
+        steps += 1
+        assert steps < 200
+    assert g.street == "showdown" and all(r["hand_name"] for r in g.results)
+    assert sum(p.stack for p in g.players) == 3000
+    assert all(len(p.hole) == 5 for p in g.players)
     assert g.hand_cards(g.players[0]) == g.players[0].hole
-    assert VARIANTS["swap"].final_board == 0
+    assert VARIANTS["draw"].final_board == 0
 
 
-def test_swap_joueurs_a_tapis_echangent_quand_meme():
-    g = Game([("A", False), ("B", False)], stack=20, seed=2, variant="swap")
+def test_draw_joueurs_a_tapis_tirent_quand_meme():
+    g = Game([("A", False), ("B", False)], stack=20, seed=2, variant="draw")
     g.start_hand()
     g.act("allin")
     g.act("call")
-    assert not g.hand_over and g.phase == "swap"   # plus de mise possible, mais on echange
+    assert not g.hand_over and g.phase == "draw"   # plus de mise possible, mais on tire
     n = 0
     while not g.hand_over:
-        assert g.legal()["phase"] == "swap"
-        g.act("swap", give=[], take=[])
+        assert g.legal()["phase"] == "draw"
+        g.act("stand")
         n += 1
-    assert n == 4                                   # 2 joueurs x 2 tours d'echange
+    assert n == 2                                   # 2 joueurs x 1 tirage
     assert sum(p.stack for p in g.players) == 40
 
 
-def test_swap_fold_donne_le_pot():
-    g = swap_table(n=2)
+def test_draw_fold_donne_le_pot():
+    g = draw_table(n=2)
     gagnant = 1 - g.current
     g.act("fold")
     assert g.hand_over and g.players[gagnant].stack > 1000
 
 
-def test_swap_limite_a_neuf_joueurs():
-    Game([(f"P{i}", False) for i in range(9)], variant="swap").start_hand()
+def test_draw_limite_a_sept_joueurs():
+    Game([(f"P{i}", False) for i in range(7)], variant="draw").start_hand()
     with pytest.raises(ValueError):
-        Game([(f"P{i}", False) for i in range(10)], variant="swap")
+        Game([(f"P{i}", False) for i in range(8)], variant="draw")
     with pytest.raises(ValueError):
         Game([("A", False), ("B", False)], variant="inconnue")
 
 
-def test_swap_bots_conservent_les_jetons():
+def test_draw_bots_conservent_les_jetons():
     rng = random.Random(0)
     for seed in range(8):
-        g = Game([(f"P{i}", True) for i in range(rng.randint(2, 5))], stack=200,
-                 seed=seed, variant="swap")
+        g = Game([(f"P{i}", True) for i in range(rng.randint(2, 7))], stack=200,
+                 seed=seed, variant="draw")
         total = sum(p.stack for p in g.players)
-        for _ in range(10):
+        for _ in range(8):
             if g.game_over:
                 break
             g.start_hand()
@@ -258,30 +266,28 @@ def test_swap_bots_conservent_les_jetons():
                 g.act(**bot_action(g, n_sims=20, rng=rng))
                 steps += 1
                 assert steps < 300
-            cartes = [c for p in g.players for c in p.hole] + g.board
-            assert len(cartes) == len(set(cartes))
+            cartes = all_cards(g)
+            assert len(cartes) == len(set(cartes)) == 52
             assert sum(p.stack for p in g.players) == total
 
 
-def test_swap_bot_echange_pour_ameliorer_sa_main():
-    from engine import evaluate
-    g = swap_table(n=2)
-    while g.phase != "swap":                        # on amene la main au tour d'echange
-        g.act("check" if g.legal()["check"] else "call")
+def test_draw_bot_garde_son_brelan():
+    g = draw_table(n=2)
+    to_draw(g)
     p = g.players[g.current]
-    p.hole = ["As", "2d", "7h", "9c", "Kd"]
-    g.board = ["Ah", "Ac", "3s"]
-    avant = evaluate(p.hole)
-    a = bot_action(g, n_sims=20)
-    assert a["action"] == "swap"
-    g.act(**a)
-    assert evaluate(p.hole) > avant                 # le bot a bien pris les as
-    assert sorted(p.hole) == sorted(["As", "Ah", "Ac", "9c", "Kd"])
+    p.hole = ["As", "Ad", "Ah", "7c", "2d"]
+    a = bot_action(g, n_sims=200, rng=random.Random(1))
+    assert a["action"] == "draw" and set(a["discard"]) <= {3, 4} and a["discard"]
 
 
-def test_vue_annonce_la_variante():
-    v = swap_table().view(viewer=0)
-    assert v["variant"] == "swap" and v["n_hole"] == 5 and v["max_swap"] == 3
-    assert v["phase"] == "bet" and len(v["players"][0]["hole"]) == 5
+def test_draw_vue_annonce_la_variante():
+    g = draw_table()
+    v = g.view(viewer=0)
+    assert v["variant"] == "draw" and v["n_hole"] == 5 and v["max_draw"] == 5
+    assert v["phase"] == "bet" and len(v["players"][0]["hole"]) == 5 and v["board"] == []
     assert v["players"][1]["hole"] is None and v["players"][1]["n_cards"] == 5
+    to_draw(g)
+    i = g.current
+    g.act("draw", discard=[0, 1])
+    assert g.view()["players"][i]["drew"] == 2     # le nombre de cartes prises est public
     assert heads_up().view(viewer=0)["variant"] == "holdem"

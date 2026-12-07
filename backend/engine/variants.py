@@ -9,14 +9,14 @@ d'enchères, la même API et le même front-end. Seule cette table change.
   d'un joueur est la meilleure combinaison de 5 cartes parmi ses 2 cartes et
   les 5 du board.
 
-- `swap` — « Échange 5 cartes ». Chaque joueur reçoit 5 cartes privées et un
-  flop commun de 3 cartes est posé face visible au centre. À chaque tour
-  d'échange, et à son tour, un joueur donne de 0 à 3 cartes de sa main contre
-  autant de cartes du flop : le flop reste donc toujours à 3 cartes, et ce
-  qu'un joueur jette devient visible et disponible pour les suivants. Au
-  showdown, la main d'un joueur est exactement ses 5 cartes (le flop ne compte
-  pour personne). Déroulement : donne → enchères → échange → enchères →
-  échange → enchères → showdown, soit 3 tours d'enchères.
+- `draw` — « Poker 5 cartes » (five-card draw). Chaque joueur reçoit 5 cartes
+  privées, et il n'y a **aucune carte commune**. Au tour de tirage, chacun à
+  son tour jette de 0 à 5 cartes de sa main et en reçoit autant de la pioche,
+  face cachée : les autres voient combien il en prend, pas lesquelles. Au
+  showdown, la main d'un joueur est exactement ses 5 cartes. Déroulement :
+  donne → enchères → tirage → enchères → showdown, soit 2 tours d'enchères.
+  Pour jouer avec plusieurs tirages, il suffit d'ajouter des rues `draw2`, ...
+  à `streets` et `draw_streets`.
 """
 from dataclasses import dataclass
 
@@ -29,10 +29,9 @@ class Variant:
     final_board: int                # cartes communes comptant dans la main de chacun
     board_sizes: tuple[int, ...]    # tailles de `board` acceptées par /api/analyze
     streets: tuple[str, ...]        # rues successives d'une main
-    swap_streets: tuple[str, ...]   # rues ouvrant une phase d'échange
-    max_players: int                # limité par le paquet : n_hole * joueurs + swap_flop <= 52
-    max_swap: int = 0               # cartes échangeables en une fois
-    swap_flop: int = 0              # cartes communes posées à la donne, pour les seuls échanges
+    draw_streets: tuple[str, ...]   # rues qui commencent par un tour de tirage
+    max_players: int                # limité par le paquet (voir contrats.md)
+    max_draw: int = 0               # cartes qu'on peut jeter et remplacer en une fois
 
     @property
     def max_opponents(self) -> int:
@@ -43,14 +42,14 @@ VARIANTS: dict[str, Variant] = {
     "holdem": Variant(
         key="holdem", name="Texas Hold'em", n_hole=2, final_board=5,
         board_sizes=(0, 3, 4, 5),
-        streets=("preflop", "flop", "turn", "river"), swap_streets=(),
-        max_players=10, max_swap=0,
+        streets=("preflop", "flop", "turn", "river"), draw_streets=(),
+        max_players=10, max_draw=0,
     ),
-    "swap": Variant(
-        key="swap", name="Échange 5 cartes", n_hole=5, final_board=0,
-        board_sizes=(0, 3),
-        streets=("deal", "swap1", "swap2"), swap_streets=("swap1", "swap2"),
-        max_players=9, max_swap=3, swap_flop=3,
+    "draw": Variant(
+        key="draw", name="Poker 5 cartes", n_hole=5, final_board=0,
+        board_sizes=(0,),
+        streets=("deal", "draw"), draw_streets=("draw",),
+        max_players=7, max_draw=5,
     ),
 }
 DEFAULT_VARIANT = "holdem"

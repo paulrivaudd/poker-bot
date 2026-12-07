@@ -222,26 +222,25 @@ body[data-mode="game"] .board-zone h2 { visibility: hidden; }
 label small { font-weight: 400; opacity: .7; }
 
 /* ======================================================================
-   Variante Echange 5 cartes
+   Variante Poker 5 cartes
    ====================================================================== */
 
 /* Options propres a chaque variante */
-body[data-variant="holdem"] .swap-only { display: none !important; }
-body[data-variant="swap"] .holdem-only { display: none !important; }
+body[data-variant="holdem"] .draw-only { display: none !important; }
+body[data-variant="draw"] .holdem-only { display: none !important; }
 
-/* 5 cartes en main + 3 au flop : on resserre un peu les cases et les jetons de siege */
-body[data-variant="swap"] .hand-zone .slot { width: 56px; height: 80px; }
-body[data-variant="swap"] .slots { gap: .35rem; }
-body[data-variant="swap"] .mini { width: 19px; height: 27px; }
-body[data-variant="swap"] .seat-cards { gap: 1px; }
-body[data-variant="swap"] .mini.face { font-size: .5rem; }
-body[data-variant="swap"] .mini.face .rk { font-size: .6rem; }
-body[data-variant="swap"] .mini.face .st { font-size: .62rem; }
-/* en mode JEU, le libelle du flop indique la rue : on le garde visible */
-body[data-mode="game"][data-variant="swap"] .board-zone h2 { visibility: visible; }
-body[data-variant="swap"] .board-zone { margin-top: 2.6rem; }
+/* 5 cartes en main : on resserre un peu les cases et les jetons de siege */
+body[data-variant="draw"] .hand-zone .slot { width: 56px; height: 80px; }
+body[data-variant="draw"] .slots { gap: .35rem; }
+body[data-variant="draw"] .mini { width: 19px; height: 27px; }
+body[data-variant="draw"] .seat-cards { gap: 1px; }
+body[data-variant="draw"] .mini.face { font-size: .5rem; }
+body[data-variant="draw"] .mini.face .rk { font-size: .6rem; }
+body[data-variant="draw"] .mini.face .st { font-size: .62rem; }
+/* pas de cartes communes : la zone du board disparait */
+body[data-variant="draw"] .board-zone { visibility: hidden; }
 
-/* Cases selectionnees pour un echange (mode JEU) */
+/* Cartes selectionnees pour le tirage (mode JEU) */
 .slot.selected { outline: 3px solid var(--gold); outline-offset: 2px; }
 .hand-zone .slot.selected { transform: translateY(-12px); }
 .board-zone .slot.selected { transform: translateY(-6px); }
@@ -252,11 +251,11 @@ body[data-variant="swap"] .board-zone { margin-top: 2.6rem; }
 }
 .slot { position: relative; transition: transform .12s ease-out; }
 
-/* Echange conseille (mode TRICHE) : rouge = a donner, vert = a prendre */
+/* Tirage conseille (mode TRICHE) : rouge = cartes a jeter */
 .slot.hint-give { box-shadow: 0 0 0 3px var(--red), 0 2px 6px #0007; }
 .slot.hint-take { box-shadow: 0 0 0 3px var(--green), 0 2px 6px #0007; }
 
-/* Cartes qui viennent d'etre echangees */
+/* Cartes qui viennent d'etre tirees */
 .slot.swapped { animation: swapflash .5s ease-out; }
 @keyframes swapflash {
   0% { transform: scale(.7) rotateY(180deg); box-shadow: 0 0 0 4px var(--gold); }
@@ -273,7 +272,7 @@ body[data-variant="swap"] .board-zone { margin-top: 2.6rem; }
 .g-swap-hint b { color: #fff; }
 .g-swap-row { display: flex; flex-wrap: wrap; gap: .5rem; }
 .g-swap-row .g-btn { flex: 1; min-width: 140px; }
-.g-swap-row #g-swap-best { background: #ffffff22; color: #fff; font-size: .9rem; }
+.g-swap-row #g-draw-best { background: #ffffff22; color: #fff; font-size: .9rem; }
 .g-actions[hidden] { display: none; }
 
 /* Conseil d'echange (mode TRICHE) */
@@ -290,8 +289,10 @@ body[data-variant="swap"] .board-zone { margin-top: 2.6rem; }
 
 @media (max-width: 640px) {
   .slot { width: 42px; height: 60px; }
-  .hand-zone .slot, body[data-variant="swap"] .hand-zone .slot { width: 46px; height: 66px; }
+  .hand-zone .slot, body[data-variant="draw"] .hand-zone .slot { width: 46px; height: 66px; }
   .slot .rk, .face .rk { font-size: 1rem; }
   .slot .st, .face .st { font-size: 1.15rem; }
   .g-swap-row .g-btn { min-width: 0; }
 }
+.swap-advice .sw-alt { font-size: .8rem; opacity: .8; margin-top: .2rem; }
+.seat-drew { font-size: .7rem; color: var(--gold); }

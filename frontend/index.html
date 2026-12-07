@@ -97,10 +97,10 @@
       <label>Joueurs qui parlent après moi
         <input id="players_behind" type="number" min="0" max="9" value="0">
       </label>
-      <label class="swap-only"><span>Échange encore possible ?</span>
-        <select id="can_swap">
-          <option value="1" selected>Oui : il reste un tour d'échange</option>
-          <option value="0">Non : ma main est figée</option>
+      <label class="draw-only"><span>Tirage encore à venir ?</span>
+        <select id="can_draw">
+          <option value="1" selected>Oui : je peux encore jeter des cartes</option>
+          <option value="0">Non : j'ai tiré, ma main est figée</option>
         </select>
       </label>
       <label class="holdem-only"><span>Tapis effectif <small>(vide = ignoré)</small></span>
@@ -130,13 +130,13 @@
 
     <!-- ===== Mode JEU ===== -->
     <section id="game-ui" class="game-only">
-      <!-- Tour d'échange (variante Échange 5 cartes) -->
-      <div class="g-swap" id="g-swap" hidden>
-        <p class="g-swap-hint" id="g-swap-hint"></p>
+      <!-- Tour de tirage (Poker 5 cartes) -->
+      <div class="g-swap" id="g-draw" hidden>
+        <p class="g-swap-hint" id="g-draw-hint"></p>
         <div class="g-swap-row">
-          <button id="g-swap-btn" class="g-btn raise">Échanger</button>
-          <button id="g-swap-keep" class="g-btn call">Garder mes cartes</button>
-          <button id="g-swap-best">💡 Meilleur échange</button>
+          <button id="g-draw-btn" class="g-btn raise">Tirer</button>
+          <button id="g-draw-keep" class="g-btn call">Servi (je garde tout)</button>
+          <button id="g-draw-best">💡 Meilleur tirage</button>
         </div>
       </div>
       <!-- Tour d'enchères -->
@@ -167,7 +167,7 @@
     </section>
 
     <section id="result" class="cheat-only" hidden>
-      <div class="swap-advice" id="r-swap" hidden></div>
+      <div class="swap-advice" id="r-draw" hidden></div>
       <div class="reco" id="r-reco"></div>
       <p class="hand-name" id="r-hand-name"></p>
 

@@ -25,12 +25,19 @@ def parse_analyze_request(data) -> dict:
     if not isinstance(hand, list) or len(hand) != v.n_hole:
         raise ValidationError(f"La main doit contenir {v.n_hole} cartes")
     if not isinstance(board, list) or len(board) not in v.board_sizes:
+        if v.board_sizes == (0,):
+            raise ValidationError(f"Pas de cartes communes en « {v.name} »")
         raise ValidationError(f"Le board doit contenir {_enumerate(v.board_sizes)} cartes")
+    # Poker 5 cartes : cartes connues hors jeu (celles qu'on a jetées au tirage), facultatif
+    dead = data.get("dead", []) if v.draw_streets else []
+    if not isinstance(dead, list) or len(dead) > 10:
+        raise ValidationError("dead doit être une liste d'au plus 10 cartes")
 
-    for c in hand + board:
+    known = hand + board + dead
+    for c in known:
         if not is_valid_card(c):
             raise ValidationError(f"Carte invalide : {c!r}")
-    if len(set(hand + board)) != len(hand) + len(board):
+    if len(set(known)) != len(known):
         raise ValidationError("Carte en double")
 
     try:
@@ -47,8 +54,8 @@ def parse_analyze_request(data) -> dict:
         implied_fraction = float(data.get("implied_fraction", 0.5))
     except (TypeError, ValueError):
         raise ValidationError("Paramètres numériques invalides")
-    # variante Échange : `False` = plus aucun tour d'échange à venir, la main est figée
-    can_swap = bool(data.get("can_swap", True))
+    # Poker 5 cartes : `False` = le tirage est passé, la main est figée
+    can_draw = bool(data.get("can_draw", True))
 
     if not 1 <= n_opponents <= v.max_opponents:
         raise ValidationError(f"n_opponents doit être entre 1 et {v.max_opponents}")
@@ -69,7 +76,7 @@ def parse_analyze_request(data) -> dict:
         raise ValidationError("implied_fraction doit être entre 0 et 1")
 
     return {"variant": v.key, "hand": hand, "board": board, "n_opponents": n_opponents,
-            "can_swap": can_swap, "pot": pot, "to_call": to_call, "n_sims": n_sims,
+            "can_draw": can_draw, "dead": dead, "pot": pot, "to_call": to_call, "n_sims": n_sims,
             "raise_size": raise_size, "fold_equity": fold_equity,
             "players_behind": players_behind, "effective_stack": effective_stack,
             "implied_fraction": implied_fraction}

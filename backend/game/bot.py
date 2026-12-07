@@ -1,14 +1,25 @@
 """Joueurs ordinateur : ils décident avec le moteur du projet (Monte Carlo + module décision).
 
 `bot_action(game)` renvoie un dict d'arguments à passer tel quel à `Game.act` :
-`game.act(**bot_action(game))`. Pendant une phase d'échange (variante Échange),
-c'est `{"action": "swap", "give": [...], "take": [...]}` ; sinon une action
-d'enchères classique.
+`game.act(**bot_action(game))`. Pendant un tour de tirage (Poker 5 cartes),
+c'est `{"action": "draw", "discard": [...]}` ; sinon une action d'enchères
+classique.
 """
 import random
 
 from decision import analyze
-from engine import best_swap, equity_curve
+from engine import draw_equity, equity_curve
+
+
+def draws_left(game) -> bool:
+    """Poker 5 cartes : reste-t-il un tirage à venir pour ce joueur dans cette main ?"""
+    v = game.v
+    if not v.draw_streets or game.street not in v.streets:
+        return False
+    if game.phase == "draw":
+        return True
+    later = v.streets[v.streets.index(game.street) + 1:]
+    return any(s in v.draw_streets for s in later)
 
 
 def bot_action(game, n_sims: int = 400, rng: random.Random | None = None) -> dict:
@@ -18,21 +29,22 @@ def bot_action(game, n_sims: int = 400, rng: random.Random | None = None) -> dic
     legal = game.legal()
     v = game.v
 
-    # ------------------------------------------------ tour d'échange (variante Échange)
-    if legal["phase"] == "swap":
-        s = best_swap(p.hole, game.board, legal["swap"]["max"])
-        if s is None:
-            return {"action": "swap", "give": [], "take": []}
-        return {"action": "swap", "give": s["give"], "take": s["take"]}
-
-    # ------------------------------------------------ tour d'enchères
     n_opp = sum(1 for j, q in enumerate(game.players) if q.in_hand and j != i)
     n_opp = max(1, n_opp)
-    # Hold'em : le board compte dans la main de tous. Échange : la main vaut ses 5 cartes
-    # seules, et le flop d'échange n'est que des cartes retirées du paquet (`dead`).
-    curve = equity_curve(p.hole, game.board[:v.final_board], n_opp, n_sims,
-                         n_hole=v.n_hole, final_board=v.final_board,
-                         dead=game.board[v.final_board:])
+
+    # ------------------------------------------------ tour de tirage (Poker 5 cartes)
+    if legal["phase"] == "draw":
+        d = draw_equity(p.hole, n_opp, n_sims, True, p.discards, legal["draw"]["max"],
+                        seed=rng.randrange(1 << 30))
+        return {"action": "draw", "discard": d["discard"]}
+
+    # ------------------------------------------------ tour d'enchères
+    if v.draw_streets:
+        # 5 cartes : équité en jouant le meilleur tirage s'il en reste un, main figée sinon
+        curve = draw_equity(p.hole, n_opp, n_sims, draws_left(game), p.discards,
+                            v.max_draw, seed=rng.randrange(1 << 30))["curve"]
+    else:
+        curve = equity_curve(p.hole, game.board, n_opp, n_sims)
     noise = rng.uniform(-0.05, 0.05)  # un peu d'imprévisibilité
     # Le modèle suppose des mains adverses aléatoires. Or celui qui relance (ou paie une relance)
     # a en moyenne une main plus forte : on rabote l'équité à chaque relance vue sur la rue.

@@ -9,31 +9,29 @@ options par la suite (modes, nombre de joueurs, blindes, tapis, conseils du bot)
 
 - **Texas Hold'em No-Limit** — 2 cartes en main, un board commun de 5 cartes qui se dévoile
   en trois rues (flop, turn, river).
-- **Échange 5 cartes** — 5 cartes en main et un flop commun de 3 cartes posé face visible.
-  À son tour, un joueur donne de 0 à 3 cartes de sa main contre autant de cartes du flop :
-  le flop reste toujours à 3 cartes, et ce qu'un joueur jette devient visible et disponible
-  pour les suivants. Au showdown, la main d'un joueur est exactement ses 5 cartes.
-  Une main se déroule ainsi :
+- **Poker 5 cartes** (five-card draw) — 5 cartes en main, **aucune carte commune**. Au tirage,
+  chacun, à son tour, jette autant de cartes qu'il veut (0 à 5) et en reprend autant dans la
+  pioche, face cachée : les autres voient combien il en prend, pas lesquelles. Au showdown,
+  la main d'un joueur est exactement ses 5 cartes. Une main se déroule ainsi :
 
   ```
-  DONNE      5 cartes privées à chacun + flop commun de 3 cartes
+  DONNE      5 cartes privées à chacun
              └─ tour d'enchères (blindes)
-  ÉCHANGE 1  chacun, à son tour, échange 0 à 3 cartes avec le flop
-             └─ tour d'enchères
-  ÉCHANGE 2  chacun, à son tour, échange 0 à 3 cartes avec le flop
+  TIRAGE     chacun, à son tour, jette 0 à 5 cartes et en tire autant dans la pioche
              └─ tour d'enchères
   SHOWDOWN   la meilleure main de 5 cartes remporte le pot
   ```
 
-  Le paquet limite la table à 9 joueurs (`5 × 9 + 3 = 48 ≤ 52`). Les joueurs à tapis
-  échangent aussi, mais ne misent plus.
+  Table de 7 joueurs au plus. Si la pioche s'épuise pendant le tirage, on remélange les
+  cartes déjà jetées (sauf celles que le joueur vient de jeter). Les joueurs à tapis tirent
+  aussi, mais ne misent plus.
 
 ## Deux modes de jeu
 
-- **TRICHE** : on entre sa main (et le board, ou le flop d'échange), l'appli calcule l'équité
+- **TRICHE** : on entre sa main (et le board au Hold'em), l'appli calcule l'équité
   et recommande fold / call / raise — cotes implicites, multiway, fold equity par adversaire.
-  En variante Échange, elle indique **en plus quelles cartes échanger** et de combien cela
-  fait progresser l'équité.
+  En Poker 5 cartes, elle indique **en plus quelles cartes jeter** et de combien cela
+  fait progresser l'équité ; le bouton « 🔄 Tirer » applique ce conseil.
 - **JEU** : une vraie partie, en solo contre des bots qui décident avec notre moteur
   (Monte Carlo + module décision), ou en multijoueur local sur le même ordinateur.
 
@@ -94,8 +92,8 @@ il n'y a aucune dépendance circulaire, et on peut tester chaque couche isoléme
         ┌──────────▼───────────────────────────────────────────────┐
         │  backend/engine/      variants.py · cards.py             │  pôle A
         │                       evaluator.py · montecarlo.py       │
-        │                       swap.py                            │
-        │                       cartes, mains, équité, échanges    │
+        │                       draw.py                            │
+        │                       cartes, mains, équité, tirages     │
         └──────────────────────────────────────────────────────────┘
 ```
 
@@ -116,18 +114,18 @@ poker-bot/
 │   ├── requirements.txt         flask, flask-cors, pytest
 │   │
 │   ├── engine/                  ── pôle A : les cartes et les probabilités ──
-│   │   ├── variants.py          table des variantes (Hold'em / Échange) : LA source de vérité
+│   │   ├── variants.py          table des variantes (Hold'em / 5 cartes) : LA source de vérité
 │   │   ├── cards.py             "As" ↔ (rang, couleur), paquet de 52, validité d'une carte
 │   │   ├── evaluator.py         score d'une main de 5 à 7 cartes, en un entier comparable
 │   │   ├── montecarlo.py        équité par simulation : equity(), equity_curve()
-│   │   └── swap.py              échanges main ↔ flop : swap_options(), best_swap()
+│   │   └── draw.py              tirage 5 cartes : draw_equity(), best_draw(), opponent_keep()
 │   │
 │   ├── decision/                ── pôle B : l'aide à la décision ──
 │   │   └── decision.py          cote du pot, EV de call/raise, cotes implicites, reco
 │   │
 │   ├── game/                    ── la partie elle-même ──
-│   │   ├── table.py             classe Game : blindes, enchères, échanges, pots annexes, showdown
-│   │   └── bot.py               joueurs ordinateur : equity_curve + analyze + best_swap
+│   │   ├── table.py             classe Game : blindes, enchères, tirages, pots annexes, showdown
+│   │   └── bot.py               joueurs ordinateur : equity_curve / draw_equity + analyze
 │   │
 │   ├── api/                     ── pôle C : la frontière HTTP ──
 │   │   ├── validation.py        contrôle et normalise tout ce qui entre (une seule porte)
@@ -140,21 +138,21 @@ poker-bot/
 │       ├── test_evaluator.py    ordre des mains, cas limites (roue, kickers)
 │       ├── test_montecarlo.py   équité : bornes, cohérence, convergence
 │       ├── test_decision.py     formules d'EV et recommandations
-│       ├── test_swap.py         variante Échange : échanges et équité à 5 cartes
-│       ├── test_game.py         déroulement d'une main, pots annexes, phases d'échange
+│       ├── test_draw.py         Poker 5 cartes : stratégie de tirage et équité
+│       ├── test_game.py         déroulement d'une main, pots annexes, tirages
 │       └── test_api.py          routes, codes d'erreur, parties complètes
 │
 └── frontend/                    ── pôle D : l'interface ──
     ├── index.html               une seule page ; le mode et la variante sont des data-attributs
     ├── style.css                table, croupier, cartes, panneaux ; variantes en CSS
     ├── app.js                   variantes, cases de cartes, sélecteur, mode TRICHE, écrans de départ
-    ├── game.js                  mode JEU : boucle de jeu, sièges, tours d'échange, animations
+    ├── game.js                  mode JEU : boucle de jeu, sièges, tirages, animations
     ├── mock/analyze.json        réponse d'exemple pour travailler sans back-end
     └── assets/                  dealer.png (optionnel : sinon le croupier SVG est utilisé)
 ```
 
 Chaque paquet Python a un `__init__.py` qui ré-exporte son interface publique : c'est lui
-qui permet d'écrire `from engine import equity, best_swap` ou `from game import Game` sans
+qui permet d'écrire `from engine import equity, draw_equity` ou `from game import Game` sans
 connaître le découpage interne en fichiers. Les couches du dessus passent par ces
 ré-exports, jamais par les modules internes — sauf pour `engine.variants` et `engine.cards`,
 importés explicitement là où c'est plus lisible.
@@ -167,14 +165,14 @@ clic sur « Analyser »                                       frontend/app.js
        └─ POST /api/analyze ─────────────────────────────▶  api/routes.py
             ├─ parse_analyze_request()                      api/validation.py
             │    vérifie les cartes, les doublons, les bornes, la variante
-            ├─ best_swap(main, flop)        [variante Échange seulement]
-            │    les 56 échanges possibles, on garde le meilleur       engine/swap.py
-            ├─ equity() + equity_curve()                               engine/montecarlo.py
-            │    simulations sur la main *d'après échange*
+            ├─ Hold'em : equity() + equity_curve()                     engine/montecarlo.py
+            ├─ 5 cartes : draw_equity()                                engine/draw.py
+            │    les 32 écarts possibles simulés ensemble, adversaires qui tirent aussi ;
+            │    l'équité retenue est celle du meilleur écart
             └─ analyze(equity, pot, to_call, …)                        decision/decision.py
                  cote du pot, EV de fold/call/raise, recommandation
-       ◀──────── JSON {equity, ev, recommendation, swap, …}
-  └─ renderResult() : barre win/tie/lose, grille d'EV, conseil d'échange, surlignage des cases
+       ◀──────── JSON {equity, ev, recommendation, draw, …}
+  └─ renderResult() : barre win/tie/lose, grille d'EV, conseil de tirage, surlignage des cases
 ```
 
 ## Le flux d'une main (mode JEU)
@@ -184,7 +182,7 @@ changements. Une seule instance de `Game` par partie, gardée en mémoire du ser
 
 ```
 startGame()  ──POST /api/game/new──▶  Game(variant=…) + start_hand()
-                                       distribue, pose les blindes (et le flop en Échange)
+                                       distribue, pose les blindes
   ◀── état complet (cartes du seul `viewer` visibles)
 
 boucle gameLoop()  (frontend/game.js)
@@ -195,16 +193,16 @@ boucle gameLoop()  (frontend/game.js)
   ├─ au tour d'un humain, phase « bet »
   │    clic Suivre/Relancer ──POST …/action {action, amount}──▶  game.act(...)
   │
-  ├─ au tour d'un humain, phase « swap »   [variante Échange]
+  ├─ au tour d'un humain, phase « draw »   [Poker 5 cartes]
   │    clics sur les cartes  ─▶ sélection locale (G.sel)
-  │    clic « Échanger »     ──POST …/action {action:"swap", give, take}──▶  game.act(...)
+  │    clic « Tirer »        ──POST …/action {action:"draw", discard}──▶  game.act(...)
   │
   └─ main terminée  ──POST /api/game/<id>/next──▶  start_hand()
 ```
 
 Côté serveur, `Game._advance_turn()` est le cœur du déroulement : il donne la parole au
 joueur suivant, et quand le tour est bouclé il passe à la rue suivante — en distribuant des
-cartes communes au Hold'em, en ouvrant une phase d'échange en variante Échange.
+cartes communes au Hold'em, en ouvrant le tour de tirage en Poker 5 cartes.
 
 ## Comment les deux variantes se branchent
 
@@ -213,18 +211,18 @@ tout le code la lit.
 
 | Couche | Ce qui change |
 |---|---|
-| `engine/variants.py` | la table `VARIANTS` : `n_hole`, `final_board`, `streets`, `swap_streets`, `max_players`, `max_swap` |
+| `engine/variants.py` | la table `VARIANTS` : `n_hole`, `final_board`, `streets`, `draw_streets`, `max_players`, `max_draw` |
 | `engine/montecarlo.py` | trois paramètres (`n_hole`, `final_board`, `dead`) dont les défauts sont ceux du Hold'em |
-| `engine/swap.py` | module ajouté, utilisé par la seule variante Échange |
+| `engine/draw.py` | module ajouté, utilisé par le seul Poker 5 cartes (son propre Monte Carlo) |
 | `decision/decision.py` | **rien** : il ne voit que des nombres |
-| `game/table.py` | la suite des rues vient de la variante ; la phase `swap` s'insère avant chaque tour d'enchères |
-| `game/bot.py` | pendant une phase `swap`, il appelle `best_swap` au lieu de `analyze` |
-| `api/` | `variant` est validé puis transmis ; `/api/analyze` renvoie en plus le champ `swap` |
+| `game/table.py` | la suite des rues vient de la variante ; la phase `draw` s'insère avant le tour d'enchères de la rue `draw` |
+| `game/bot.py` | équité via `draw_equity` en 5 cartes ; pendant le tirage, il jette l'écart conseillé |
+| `api/` | `variant` est validé puis transmis ; `/api/analyze` renvoie en plus le champ `draw` |
 | `frontend/` | une table `VARIANTS` jumelle pilote le nombre de cases, les libellés et le CSS (`data-variant`) |
 
 En pratique, **ajouter une troisième variante** demande : une entrée dans `VARIANTS` (des
 deux côtés), et du code neuf seulement pour une mécanique vraiment nouvelle (comme
-`engine/swap.py` l'a été pour l'échange).
+`engine/draw.py` l'a été pour le tirage).
 
 ## Règles de travail
 

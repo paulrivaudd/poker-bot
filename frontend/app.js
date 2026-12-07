@@ -14,31 +14,34 @@ const signedPct = (x) => (x >= 0 ? "+" : "−") + pct(Math.abs(x));
 // ---------- Variantes (doit rester aligné sur backend/engine/variants.py) ----------
 const VARIANTS = {
   holdem: {
-    key: "holdem", name: "Texas Hold'em", hole: 2, board: 5, maxSwap: 0, maxPlayers: 10,
+    key: "holdem", name: "Texas Hold'em", hole: 2, board: 5, maxDraw: 0, maxPlayers: 10,
     boardSizes: [0, 3, 4, 5], boardLabel: "Board",
     sub: "Texas Hold'em No-Limit — aide à la décision",
   },
-  swap: {
-    key: "swap", name: "Échange 5 cartes", hole: 5, board: 3, maxSwap: 3, maxPlayers: 9,
-    boardSizes: [0, 3], boardLabel: "Flop d'échange",
-    sub: "Échange 5 cartes — aide à la décision",
+  draw: {
+    key: "draw", name: "Poker 5 cartes", hole: 5, board: 0, maxDraw: 5, maxPlayers: 7,
+    boardSizes: [0], boardLabel: "", streets: ["deal", "draw"], drawStreets: ["draw"],
+    sub: "Poker 5 cartes — aide à la décision",
   },
 };
 let VARIANT = VARIANTS.holdem;
 
-// État : `hole` cases pour la main + `board` cases pour les cartes communes
-const state = { hand: [], board: [], active: { zone: "hand", i: 0 }, swapHint: null };
+// État : `hole` cases pour la main + `board` cases pour les cartes communes (aucune en 5 cartes).
+// Poker 5 cartes : `drawHint` = indices des cartes à jeter conseillées, `dead` = cartes déjà jetées.
+const state = { hand: [], board: [], active: { zone: "hand", i: 0 }, drawHint: null, dead: [] };
 
 const blank = (n) => Array(n).fill(null);
 const label = (c) => (c[0] === "T" ? "10" : c[0]) + SUITS[c[1]];
 const colorClass = (c) => (RED.has(c[1]) ? "red" : "black");
 const faceHTML = (c) => `<span class="rk">${c[0] === "T" ? "10" : c[0]}</span><span class="st">${SUITS[c[1]]}</span>`;
-const used = () => new Set([...state.hand, ...state.board].filter(Boolean));
+const used = () => new Set([...state.hand, ...state.board, ...state.dead].filter(Boolean));
 
 function resetCards() {
   state.hand = blank(VARIANT.hole);
   state.board = blank(VARIANT.board);
-  state.swapHint = null;
+  state.drawHint = null;
+  state.dead = [];
+  if ($("can_draw")) $("can_draw").value = "1";
 }
 
 function setVariant(key) {
@@ -71,12 +74,10 @@ function renderSlots() {
       d.className = "slot";
       if (c) { d.classList.add("filled", colorClass(c)); d.innerHTML = faceHTML(c); }
       if (state.active && state.active.zone === zone && state.active.i === i) d.classList.add("active");
-      // mode JEU : sélection des cartes pendant un tour d'échange (voir game.js)
+      // mode JEU : cartes sélectionnées pendant un tour de tirage (voir game.js)
       if (typeof slotSelected === "function" && slotSelected(zone, i)) d.classList.add("selected");
-      // mode TRICHE : cartes de l'échange conseillé
-      const hint = state.swapHint;
-      if (hint && zone === "hand" && hint.give.includes(i)) d.classList.add("hint-give");
-      if (hint && zone === "board" && hint.take.includes(i)) d.classList.add("hint-take");
+      // mode TRICHE : cartes à jeter conseillées
+      if (state.drawHint && zone === "hand" && state.drawHint.includes(i)) d.classList.add("hint-give");
       d.onclick = () => {
         if (document.body.dataset.mode === "game") {
           if (typeof gameSlotClick === "function") gameSlotClick(zone, i);
@@ -84,7 +85,7 @@ function renderSlots() {
         }
         if (c) state[zone][i] = null;
         state.active = { zone, i };
-        state.swapHint = null;
+        state.drawHint = null;
         render();
       };
       el.appendChild(d);
@@ -108,7 +109,7 @@ function renderPicker() {
         if (!target) return;
         state[target.zone][target.i] = c;
         state.active = nextEmpty();
-        state.swapHint = null;
+        state.drawHint = null;
         render();
       };
       el.appendChild(d);
@@ -137,9 +138,11 @@ function compactBoard() {
 
 function updateDealButton() {
   const btn = $("deal-next");
-  if (VARIANT.key === "swap") {   // le flop d'échange fait toujours 3 cartes
-    btn.textContent = "🎲 Flop";
-    btn.disabled = false;
+  if (VARIANT.key === "draw") {   // 5 cartes : on tire les cartes conseillées
+    const k = state.drawHint ? state.drawHint.length : 0;
+    btn.textContent = state.drawHint && !k ? "Servi ✓" : `🔄 Tirer${k ? " " + k : ""}`;
+    btn.title = "Jette les cartes conseillées et en tire autant dans la pioche";
+    btn.disabled = !k;
     return;
   }
   const n = boardCount();
@@ -280,7 +283,7 @@ async function animateDeal(targets) {
   setDealButtons(true);
   const cards = drawRandom(targets.filter((t) => t.seat === undefined).length);
   state.active = null;
-  state.swapHint = null;
+  state.drawHint = null;
   renderSlots();
   try {
     let c = 0;
@@ -304,14 +307,20 @@ function afterDeal() {
 
 function dealHand() {
   state.hand = blank(VARIANT.hole);
+  state.dead = [];                       // 5 cartes : nouvelle main, rien n'a encore été jeté
+  $("can_draw").value = "1";
   animateDeal(state.hand.map((_, i) => ({ zone: "hand", i })));
 }
 
 function dealNext() {
-  if (VARIANT.key === "swap") {   // on refait simplement les 3 cartes du flop
-    state.board = blank(VARIANT.board);
+  if (VARIANT.key === "draw") {   // tirage : on jette les cartes conseillées, on en tire autant
+    const idx = state.drawHint || [];
+    if (!idx.length || !state.hand.every(Boolean)) return;
+    state.dead = [...state.dead, ...idx.map((i) => state.hand[i])];
+    idx.forEach((i) => { state.hand[i] = null; });
+    $("can_draw").value = "0";     // le tirage est fait : la main est figée
     render();
-    animateDeal(state.board.map((_, i) => ({ zone: "board", i })));
+    animateDeal(idx.map((i) => ({ zone: "hand", i })));
     return;
   }
   compactBoard();
@@ -337,8 +346,6 @@ function newDeal() {
     for (let k = 0; k < nOpp(); k++) targets.push({ seat: k });
     targets.push({ zone: "hand", i: round });
   }
-  // variante Échange : le flop commun est posé juste après la donne
-  if (VARIANT.key === "swap") state.board.forEach((_, i) => targets.push({ zone: "board", i }));
   animateDeal(targets);
 }
 
@@ -356,34 +363,34 @@ async function callApi(payload) {
   return data;
 }
 
-// Conseil d'échange (variante Échange) : cartes à donner, cartes à prendre, gain d'équité.
-function renderSwapAdvice(d) {
-  const box = $("r-swap");
-  const s = d.swap;
-  if (!s) { box.hidden = true; state.swapHint = null; return; }
+// Conseil de tirage (Poker 5 cartes) : cartes à jeter, gain d'équité, autres écarts possibles.
+function renderDrawAdvice(d) {
+  const box = $("r-draw");
+  const t = d.draw;
+  if (!t) { box.hidden = true; state.drawHint = null; return; }
   box.hidden = false;
-  state.swapHint = { give: s.give, take: s.take };
+  state.drawHint = [...t.discard];
   const chips = (list) => list.map((c) => `<span class="chip-card ${colorClass(c)}">${label(c)}</span>`).join("");
-  if (!s.give.length) {
-    box.innerHTML = `<div class="sw-title">Garde tes 5 cartes</div>
-      <div class="sw-detail">Aucun échange n'améliore ta main (<b>${s.hand_name}</b>).</div>`;
-    return;
-  }
-  box.innerHTML = `<div class="sw-title">Donne ${chips(s.given)} <span class="sw-arrow">→</span> prends ${chips(s.taken)}</div>
-    <div class="sw-detail"><b>${s.hand_name_before}</b> → <b>${s.hand_name}</b> ·
-      équité ${pct(s.equity_before)} → ${pct(d.equity)}
-      <span class="sw-gain">${signedPct(s.gain)}</span></div>`;
+  const alt = t.options.slice(1, 4).map((o) =>
+    `${o.discarded.length ? "jeter " + o.discarded.map(label).join(" ") : "servi"} : ${pct(o.equity)}`).join(" · ");
+  const head = t.discard.length
+    ? `Jette ${chips(t.discarded)} <span class="sw-arrow">→</span> tire ${t.discard.length} carte${t.discard.length > 1 ? "s" : ""}`
+    : "Reste servi : ne jette rien";
+  box.innerHTML = `<div class="sw-title">${head}</div>
+    <div class="sw-detail">équité servi ${pct(t.equity_before)} → avec ce tirage ${pct(d.equity)}
+      <span class="sw-gain">${signedPct(t.gain)}</span></div>
+    ${alt ? `<div class="sw-detail sw-alt">Autres choix : ${alt}</div>` : ""}`;
 }
 
 function renderResult(d) {
-  renderSwapAdvice(d);
-  renderSlots();
+  renderDrawAdvice(d);
+  render();
 
   const reco = $("r-reco");
   reco.textContent = d.recommendation.toUpperCase();
   reco.className = "reco " + d.recommendation;
-  const apres = d.swap && d.swap.give.length ? " (après échange)" : "";
-  $("r-hand-name").textContent = d.hand_name ? "Main actuelle : " + d.hand_name + apres : "Préflop";
+  const avant = d.draw ? " — équité en jouant le tirage conseillé" : "";
+  $("r-hand-name").textContent = d.hand_name ? "Main actuelle : " + d.hand_name + avant : "Préflop";
 
   $("bar-win").style.width = pct(d.win).replace(" ", "");
   $("bar-tie").style.width = pct(d.tie).replace(" ", "");
@@ -432,7 +439,8 @@ function analyzePayload(hand, board) {
     players_behind: Math.min(Number($("players_behind").value) || 0, Number($("n_opponents").value)),
     effective_stack: $("effective_stack").value === "" ? null : Number($("effective_stack").value),
     implied_fraction: Number($("implied_fraction").value) / 100,
-    can_swap: $("can_swap").value === "1",
+    can_draw: $("can_draw").value === "1",
+    dead: VARIANT.key === "draw" ? state.dead : [],
   };
 }
 
@@ -449,9 +457,7 @@ async function runAnalysis() {
   }
   if (!VARIANT.boardSizes.includes(board.length)) {
     status.className = "error";
-    status.textContent = VARIANT.key === "swap"
-      ? "Le flop d'échange doit avoir 3 cartes (ou aucune)."
-      : "Le board doit avoir 0, 3, 4 ou 5 cartes.";
+    status.textContent = "Le board doit avoir 0, 3, 4 ou 5 cartes.";
     return;
   }
 
@@ -506,12 +512,12 @@ function openSetup() {
     <div class="modes">
       <button class="mode-card" id="v-holdem"><span>🂡🂮</span><b>TEXAS HOLD'EM</b>
         <small>2 cartes en main, un board commun de 5 cartes (flop, turn, river).</small></button>
-      <button class="mode-card" id="v-swap"><span>🖐️</span><b>ÉCHANGE 5 CARTES</b>
-        <small>5 cartes en main et un flop commun de 3 cartes : à ton tour, tu échanges
-        jusqu'à 3 cartes avec le flop. Ta main = tes 5 cartes.</small></button>
+      <button class="mode-card" id="v-draw"><span>🖐️</span><b>POKER 5 CARTES</b>
+        <small>5 cartes en main, pas de carte commune : au tirage, tu jettes autant de
+        cartes que tu veux et tu en reprends autant dans la pioche.</small></button>
     </div>`);
   $("v-holdem").onclick = () => chooseVariant("holdem");
-  $("v-swap").onclick = () => chooseVariant("swap");
+  $("v-draw").onclick = () => chooseVariant("draw");
 }
 
 function chooseVariant(key) {
@@ -526,7 +532,7 @@ function setupMode() {
     <p>Choisis un mode</p>
     <div class="modes">
       <button class="mode-card" id="m-cheat"><span>🕵️</span><b>TRICHE</b>
-        <small>Entre tes cartes (et le ${VARIANT.key === "swap" ? "flop" : "board"}) : le bot te dit quoi faire.</small></button>
+        <small>Entre tes cartes${VARIANT.board ? " et le board" : ""} : le bot te dit quoi faire${VARIANT.maxDraw ? " et quoi jeter" : ""}.</small></button>
       <button class="mode-card" id="m-game"><span>🃏</span><b>JEU</b>
         <small>Une vraie partie : contre l'ordinateur ou entre amis.</small></button>
     </div>`, openSetup);

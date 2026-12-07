@@ -116,83 +116,79 @@ def test_analyze_cotes_implicites_et_multiway(client):
     assert bad.status_code == 400
 
 
-# ---------- variante Echange 5 cartes ----------
-SWAP_HAND = ["As", "2d", "7h", "9c", "Kd"]
-SWAP_FLOP = ["Ah", "Ac", "3s"]
+# ---------- variante Poker 5 cartes ----------
+HAND5 = ["As", "Ad", "7h", "9c", "Kd"]
 
 
 def test_variants(client):
     d = client.get("/api/variants").get_json()
-    assert set(d) == {"holdem", "swap"}
-    assert d["swap"]["n_hole"] == 5 and d["swap"]["max_swap"] == 3
-    assert d["swap"]["max_players"] == 9 and d["holdem"]["max_players"] == 10
-    assert d["swap"]["swap_streets"] == ["swap1", "swap2"]
+    assert set(d) == {"holdem", "draw"}
+    assert d["draw"]["n_hole"] == 5 and d["draw"]["max_draw"] == 5
+    assert d["draw"]["max_players"] == 7 and d["holdem"]["max_players"] == 10
+    assert d["draw"]["draw_streets"] == ["draw"] and d["draw"]["board_sizes"] == [0]
 
 
-def test_analyze_swap(client):
+def test_analyze_draw(client):
     r = client.post("/api/analyze", json={
-        "variant": "swap", "hand": SWAP_HAND, "board": SWAP_FLOP,
-        "n_opponents": 2, "pot": 100, "to_call": 20, "n_sims": 1000})
+        "variant": "draw", "hand": HAND5, "n_opponents": 1, "pot": 100, "to_call": 20, "n_sims": 1500})
     assert r.status_code == 200
     d = r.get_json()
-    assert d["variant"] == "swap"
-    s = d["swap"]
-    assert sorted(s["taken"]) == ["Ac", "Ah"] and sorted(s["given"]) == ["2d", "7h"]
-    assert s["hand_name_before"] == "Carte haute" and s["hand_name"] == "Brelan"
-    assert s["gain"] > 0 and s["equity_before"] < d["equity"]
-    assert d["hand_name"] == "Brelan"          # main apres echange
-    assert d["recommendation"] == "raise"      # brelan d'as : on mise
+    assert d["variant"] == "draw" and d["hand_name"] == "Paire"
+    t = d["draw"]
+    # on garde la paire d'as et on tire au moins 2 cartes (garder K ou 9 en plus : quasi égal)
+    assert {"As", "Ad"} <= set(t["kept"]) and len(t["discard"]) >= 2
+    assert t["gain"] > 0 and t["equity_before"] < d["equity"]
+    assert len(t["options"]) == 5 and t["options"][0]["equity"] == d["equity"]
     assert d["p_set"] is None                  # pas de cotes implicites dans cette variante
 
 
-def test_analyze_swap_sans_flop(client):
+def test_analyze_draw_main_figee(client):
     d = client.post("/api/analyze", json={
-        "variant": "swap", "hand": ["As", "Ad", "Ah", "Kc", "Kd"], "n_sims": 300}).get_json()
-    assert d["swap"] is None and d["hand_name"] == "Full"
+        "variant": "draw", "hand": ["As", "Ad", "Ah", "Kc", "Kd"], "can_draw": False,
+        "dead": ["2c", "3c"], "n_sims": 300}).get_json()
+    assert d["draw"] is None and d["hand_name"] == "Full" and d["equity"] > 0.9
 
 
-def test_analyze_swap_garde_sa_main(client):
+def test_analyze_draw_servi(client):
     d = client.post("/api/analyze", json={
-        "variant": "swap", "hand": ["As", "Ad", "Ah", "Ac", "Ks"], "board": ["2c", "3c", "4c"],
-        "n_sims": 300}).get_json()
-    assert d["swap"]["give"] == [] and d["swap"]["gain"] == 0
+        "variant": "draw", "hand": ["As", "Ad", "Ah", "Ac", "Ks"], "n_sims": 300}).get_json()
+    assert d["draw"]["discard"] in ([], [4])   # carre : on ne casse rien
+    assert d["equity"] > 0.95 and d["recommendation"] != "fold"
 
 
 @pytest.mark.parametrize("payload", [
-    {"variant": "swap", "hand": ["As", "Kd"]},                      # 2 cartes au lieu de 5
-    {"variant": "swap", "hand": SWAP_HAND, "board": ["Ah", "Ac"]},  # flop de 2 cartes
-    {"variant": "swap", "hand": SWAP_HAND, "board": ["Ah", "Ac", "As"]},   # doublon
-    {"variant": "swap", "hand": SWAP_HAND, "n_opponents": 9},       # 8 adversaires au maximum
-    {"variant": "inconnue", "hand": ["As", "Kd"]},
-    {"hand": SWAP_HAND},                                            # 5 cartes mais variante holdem
+    {"variant": "draw", "hand": ["As", "Kd"]},                        # 2 cartes au lieu de 5
+    {"variant": "draw", "hand": HAND5, "board": ["2h", "3c", "4s"]},  # pas de board
+    {"variant": "draw", "hand": HAND5, "dead": ["As"]},               # doublon avec la main
+    {"variant": "draw", "hand": HAND5, "n_opponents": 7},             # 6 adversaires au maximum
+    {"variant": "swap", "hand": HAND5},                               # ancienne variante
+    {"hand": HAND5},                                                  # 5 cartes mais variante holdem
 ])
-def test_analyze_swap_errors(client, payload):
+def test_analyze_draw_errors(client, payload):
     r = client.post("/api/analyze", json=payload)
     assert r.status_code == 400 and "error" in r.get_json()
 
 
-def test_game_swap_new(client):
+def test_game_draw_new(client):
     r = client.post("/api/game/new", json={
-        "variant": "swap", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}], "stack": 500})
+        "variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}], "stack": 500})
     assert r.status_code == 200
     d = r.get_json()
-    assert d["variant"] == "swap" and d["n_hole"] == 5 and d["max_swap"] == 3
-    assert len(d["board"]) == 3 and d["street"] == "deal" and d["phase"] == "bet"
+    assert d["variant"] == "draw" and d["n_hole"] == 5 and d["max_draw"] == 5
+    assert d["board"] == [] and d["street"] == "deal" and d["phase"] == "bet"
     v = client.get(f"/api/game/{d['id']}?viewer=0").get_json()
     assert len(v["players"][0]["hole"]) == 5 and v["players"][1]["n_cards"] == 5
 
 
-def test_game_swap_dix_joueurs_refuse(client):
+def test_game_draw_huit_joueurs_refuse(client):
     r = client.post("/api/game/new", json={
-        "variant": "swap", "players": [{"name": f"P{i}"} for i in range(10)]})
+        "variant": "draw", "players": [{"name": f"P{i}"} for i in range(8)]})
     assert r.status_code == 400
-    assert client.post("/api/game/new", json={
-        "variant": "holdem", "players": [{"name": f"P{i}"} for i in range(10)]}).status_code == 200
 
 
-def test_game_swap_main_complete_contre_bot(client):
+def test_game_draw_main_complete_contre_bot(client):
     gid = client.post("/api/game/new", json={
-        "variant": "swap", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}],
+        "variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}],
         "stack": 500}).get_json()["id"]
     phases = set()
     for _ in range(120):
@@ -202,21 +198,20 @@ def test_game_swap_main_complete_contre_bot(client):
         phases.add((d["street"], d["phase"]))
         if d["players"][d["current"]]["bot"]:
             assert client.post(f"/api/game/{gid}/bot").status_code == 200
-        elif d["legal"]["phase"] == "swap":
-            r = client.post(f"/api/game/{gid}/action",
-                            json={"action": "swap", "give": [0, 1], "take": [0, 1]})
+        elif d["legal"]["phase"] == "draw":
+            r = client.post(f"/api/game/{gid}/action", json={"action": "draw", "discard": [0, 1]})
             assert r.status_code == 200
         else:
             act = "check" if d["legal"]["check"] else "call"
             assert client.post(f"/api/game/{gid}/action", json={"action": act}).status_code == 200
     d = client.get(f"/api/game/{gid}").get_json()
     assert d["hand_over"] and sum(p["stack"] for p in d["players"]) == 1000
-    assert len(d["board"]) == 3           # le flop reste a 3 cartes
-    assert ("swap1", "swap") in phases    # on est bien passe par un tour d'echange
+    assert d["board"] == []
+    assert ("draw", "draw") in phases     # on est bien passe par le tirage
 
 
-def test_game_swap_echange_illegal(client):
+def test_game_draw_tirage_illegal(client):
     gid = client.post("/api/game/new", json={
-        "variant": "swap", "players": [{"name": "A"}, {"name": "B"}], "stack": 500}).get_json()["id"]
-    r = client.post(f"/api/game/{gid}/action", json={"action": "swap", "give": [0], "take": [0]})
-    assert r.status_code == 400   # on est en phase d'encheres, pas d'echange
+        "variant": "draw", "players": [{"name": "A"}, {"name": "B"}], "stack": 500}).get_json()["id"]
+    r = client.post(f"/api/game/{gid}/action", json={"action": "draw", "discard": [0]})
+    assert r.status_code == 400   # on est en phase d'encheres, pas de tirage

@@ -1,13 +1,12 @@
 // Mode JEU : vraie partie contre l'ordinateur ou entre amis sur le même ordi.
-// Toute la logique (enchères, échanges, pots, showdown, bots) est côté serveur : /api/game/*.
+// Toute la logique (enchères, tirages, pots, showdown, bots) est côté serveur : /api/game/*.
 // Ce fichier ne fait qu'afficher l'état et animer les changements.
 //
-// Les deux variantes passent par le même code. La variante Échange ajoute une
-// phase `swap` : le joueur clique les cartes de sa main à donner puis autant de
-// cartes du flop à prendre, et valide.
+// Les deux variantes passent par le même code. Le Poker 5 cartes ajoute une
+// phase `draw` : le joueur clique les cartes de sa main à jeter et valide ;
+// le serveur les remplace par des cartes de la pioche.
 
 const GAME_API = location.port === "5000" ? "/api/game" : "http://localhost:5000/api/game";
-const SWAP_STREETS = ["swap1", "swap2"];
 
 const G = {
   id: null,
@@ -17,7 +16,7 @@ const G = {
   me: null,        // solo : index du joueur humain (toujours en bas)
   busy: false,
   bubbles: {},     // index joueur -> texte de la dernière action
-  sel: { hand: [], flop: [] },   // cartes sélectionnées pour un échange
+  sel: [],         // indices des cartes sélectionnées pour le tirage
 };
 
 const isGame = () => document.body.dataset.mode === "game";
@@ -72,11 +71,12 @@ function renderGameSeats() {
     else cards = Array.from({ length: nHole() }, (_, j) =>
       `<div class="mini ${j < p.n_cards ? "card-back" : "empty"}"></div>`).join("");
     const initials = p.bot ? "🤖" : p.name.slice(0, 2).toUpperCase();
+    const drew = p.drew == null || p.folded ? "" : ` <span class="seat-drew">· ${p.drew ? "+" + p.drew : "servi"}</span>`;
     seat.innerHTML = `
       <div class="who">
         <div class="avatar">${initials}${pi === s.button ? '<span class="dbtn">D</span>' : ""}</div>
         <div class="seat-name">${p.name}</div>
-        <div class="seat-stack">${p.out ? "éliminé" : p.stack + (p.all_in ? " · tapis" : "")}</div>
+        <div class="seat-stack">${p.out ? "éliminé" : p.stack + (p.all_in ? " · tapis" : "")}${drew}</div>
       </div>
       <div class="seat-cards">${cards}</div>
       ${p.bet ? `<div class="bet-chip">${p.bet}</div>` : ""}
@@ -91,7 +91,7 @@ function bottomPlayer() {
 }
 
 const streetLabel = (s) => ({ preflop: "Préflop", flop: "Flop", turn: "Turn", river: "River",
-  deal: "Donne", swap1: "Échange 1", swap2: "Échange 2", showdown: "Showdown" }[s] || s);
+  deal: "Avant le tirage", draw: "Après le tirage", showdown: "Showdown" }[s] || s);
 
 function renderGame() {
   const s = G.s;
@@ -103,14 +103,14 @@ function renderGame() {
   state.hand = bp && bp.hole && !bp.folded ? [...bp.hole] : blank(nHole());
   state.board = [...s.board, ...blank(Math.max(0, VARIANT.board - s.board.length))];
   state.active = null;
-  state.swapHint = null;
+  state.drawHint = null;
   renderSlots();
 
   $("hand-label").textContent = bp ? (G.mode === "local" ? "Main de " + bp.name : bp.name) : "En attente…";
-  $("board-label").textContent = VARIANT.key === "swap"
-    ? `${VARIANT.boardLabel} — ${streetLabel(s.street)}` : VARIANT.boardLabel;
+  $("board-label").textContent = VARIANT.boardLabel;
   $("me-info").innerHTML = bp
     ? `<span>${bp.stack} jetons</span>${bp.bet ? `<span class="bet-chip inline">${bp.bet}</span>` : ""}`
+      + (bp.drew != null && !bp.folded ? `<span class="seat-drew">${bp.drew ? "a tiré " + bp.drew : "servi"}</span>` : "")
       + (b === s.button ? '<span class="dbtn">D</span>' : "") + (bp.folded ? " · couché" : "")
     : "";
   $("hand-slots").classList.toggle("turn", b != null && b === s.current);
@@ -134,19 +134,19 @@ function humanTurn() {
   return s && !s.hand_over && s.current != null && !s.players[s.current].bot && G.viewer === s.current;
 }
 
-const swapPhase = () => !!(G.s && G.s.legal && G.s.legal.phase === "swap");
+const drawPhase = () => !!(G.s && G.s.legal && G.s.legal.phase === "draw");
 
 function renderActions() {
   const s = G.s;
   const on = humanTurn() && !G.busy;
-  const phaseSwap = swapPhase();          // la table est dans un tour d'échange
+  const phaseDraw = drawPhase();          // la table est dans un tour de tirage
 
-  $("g-actions").hidden = phaseSwap;
+  $("g-actions").hidden = phaseDraw;
   $("g-actions").classList.toggle("disabled", !on);
-  $("g-swap").hidden = !phaseSwap;
-  $("g-swap").classList.toggle("disabled", !on);
+  $("g-draw").hidden = !phaseDraw;
+  $("g-draw").classList.toggle("disabled", !on);
   $("g-advice-btn").disabled = !on;
-  if (phaseSwap) return renderSwapPanel(on);
+  if (phaseDraw) return renderDrawPanel(on);
   if (!on || !s.legal || s.legal.phase !== "bet") return;
   const L = s.legal;
   const me = s.players[s.current];
@@ -173,57 +173,46 @@ function updateRaiseLabel() {
   $("g-raise-btn").textContent = v >= R.max ? `Tapis (${R.max})` : `${verb} ${v}`;
 }
 
-// ---------------------------------------------------------------- tour d'échange
+// ---------------------------------------------------------------- tour de tirage
 // `slotSelected` et `gameSlotClick` sont appelés par renderSlots (app.js).
 function slotSelected(zone, i) {
-  if (!swapPhase() || !humanTurn()) return false;
-  return zone === "hand" ? G.sel.hand.includes(i) : G.sel.flop.includes(i);
+  if (!drawPhase() || !humanTurn()) return false;
+  return zone === "hand" && G.sel.includes(i);
 }
 
 function gameSlotClick(zone, i) {
-  if (!swapPhase() || !humanTurn() || G.busy) return;
-  const max = G.s.legal.swap.max;
-  const list = zone === "hand" ? G.sel.hand : G.sel.flop;
-  const k = list.indexOf(i);
-  if (k >= 0) list.splice(k, 1);
-  else if (list.length < max) list.push(i);
+  if (zone !== "hand" || !drawPhase() || !humanTurn() || G.busy) return;
+  const k = G.sel.indexOf(i);
+  if (k >= 0) G.sel.splice(k, 1);
+  else if (G.sel.length < G.s.legal.draw.max) G.sel.push(i);
   renderSlots();
-  renderSwapPanel();
+  renderDrawPanel();
 }
 
-function renderSwapPanel(myTurn = true) {
-  const n = G.sel.hand.length, m = G.sel.flop.length;
-  const max = G.s.legal.swap.max;
-  const hint = $("g-swap-hint");
+function renderDrawPanel(myTurn = true) {
+  const n = G.sel.length;
+  const hint = $("g-draw-hint");
   if (!myTurn) {
     const who = G.s.players[G.s.current];
-    hint.innerHTML = `Tour d'échange : <b>${who ? who.name : "…"}</b> choisit ses cartes…`;
-    $("g-swap-btn").disabled = true;
+    hint.innerHTML = `Tirage : <b>${who ? who.name : "…"}</b> choisit ses cartes…`;
+    $("g-draw-btn").disabled = true;
     return;
   }
-  if (n === 0 && m === 0) {
-    hint.textContent = `Ton tour d'échange : clique les cartes de ta main à donner (jusqu'à ${max}), `
-      + "puis autant de cartes du flop à prendre.";
-  } else if (n !== m) {
-    hint.innerHTML = `Tu donnes <b>${n}</b> carte(s) et tu en prends <b>${m}</b> : `
-      + "il faut le même nombre des deux côtés.";
-  } else {
-    const give = G.sel.hand.map((i) => state.hand[i]).join(" ");
-    const take = G.sel.flop.map((i) => state.board[i]).join(" ");
-    hint.innerHTML = `Tu donnes <b>${give}</b> et tu prends <b>${take}</b>.`;
-  }
-  $("g-swap-btn").disabled = n === 0 || n !== m;
-  $("g-swap-btn").textContent = n && n === m ? `Échanger ${n} carte${n > 1 ? "s" : ""}` : "Échanger";
+  hint.innerHTML = n
+    ? `Tu jettes <b>${G.sel.slice().sort().map((i) => label(state.hand[i])).join(" ")}</b> et tu tires ${n} carte${n > 1 ? "s" : ""} dans la pioche.`
+    : `Ton tirage : clique les cartes à jeter (jusqu'à ${G.s.legal.draw.max}), elles seront remplacées par la pioche.`;
+  $("g-draw-btn").disabled = n === 0;
+  $("g-draw-btn").textContent = n ? `Tirer ${n} carte${n > 1 ? "s" : ""}` : "Tirer";
 }
 
-async function humanSwap(give, take) {
+async function humanDraw(discard) {
   if (!humanTurn() || G.busy) return;
   G.busy = true;
   $("g-advice").textContent = "";
   gStatus("");
   try {
-    const next = await gApi(`/${G.id}/action`, { action: "swap", give, take });
-    G.sel = { hand: [], flop: [] };
+    const next = await gApi(`/${G.id}/action`, { action: "draw", discard });
+    G.sel = [];
     await applyState(next);
     if (G.mode === "local" && !next.hand_over) { G.viewer = null; G.s = await gApi(`/${G.id}`); }
   } catch (e) {
@@ -235,33 +224,34 @@ async function humanSwap(give, take) {
   gameLoop();
 }
 
-// Reste-t-il un tour d'échange après celui-ci ? (sinon la main est figée)
-function canStillSwap() {
+// Reste-t-il un tirage à venir pour le joueur courant ? (sinon sa main est figée)
+function canStillDraw() {
   const s = G.s;
-  if (VARIANT.key !== "swap") return false;
-  if (s.phase === "swap") return true;
-  return SWAP_STREETS.indexOf(s.street) < SWAP_STREETS.length - 1;
+  if (!VARIANT.drawStreets) return false;
+  if (s.phase === "draw") return true;
+  const later = VARIANT.streets.slice(VARIANT.streets.indexOf(s.street) + 1);
+  return later.some((st) => VARIANT.drawStreets.includes(st));
 }
 
-// Le bot calcule le meilleur échange et pré-sélectionne les cartes.
-async function askBestSwap() {
-  if (!humanTurn() || !swapPhase()) return;
+const nOppInHand = (s) => s.players.filter((p, i) => i !== s.current && p.n_cards && !p.folded).length;
+
+// Le bot calcule le meilleur tirage et pré-sélectionne les cartes à jeter.
+async function askBestDraw() {
+  if (!humanTurn() || !drawPhase()) return;
   const s = G.s, me = s.players[s.current];
-  const opp = s.players.filter((p, i) => i !== s.current && p.n_cards && !p.folded).length;
   $("g-advice").textContent = "Le bot réfléchit…";
   try {
     const d = await callApi({
-      variant: "swap", hand: me.hole, board: s.board, n_opponents: Math.max(1, opp),
-      pot: s.pot, to_call: 0, n_sims: 3000, fold_equity: 0.3, raise_size: null, can_swap: true,
+      variant: "draw", hand: me.hole, n_opponents: Math.max(1, nOppInHand(s)), dead: me.discards || [],
+      pot: s.pot, to_call: 0, n_sims: 3000, fold_equity: 0.3, raise_size: null, can_draw: true,
     });
-    const sw = d.swap;
-    G.sel = { hand: [...sw.give], flop: [...sw.take] };
+    const t = d.draw;
+    G.sel = [...t.discard];
     renderSlots();
-    renderSwapPanel();
-    $("g-advice").innerHTML = sw.give.length
-      ? `Conseil : donne <b>${sw.given.join(" ")}</b>, prends <b>${sw.taken.join(" ")}</b> — `
-        + `${sw.hand_name_before} → <b>${sw.hand_name}</b> (équité ${pct(d.equity)})`
-      : `Conseil : <b>garde tes 5 cartes</b> — ${sw.hand_name}, équité ${pct(d.equity)}`;
+    renderDrawPanel();
+    $("g-advice").innerHTML = t.discard.length
+      ? `Conseil : jette <b>${t.discarded.map(label).join(" ")}</b> — équité ${pct(t.equity_before)} → <b>${pct(d.equity)}</b>`
+      : `Conseil : <b>reste servi</b> (${d.hand_name}) — équité ${pct(d.equity)}`;
   } catch (e) {
     $("g-advice").textContent = e.message;
   }
@@ -298,7 +288,7 @@ async function flyBackTo(target) {
 }
 
 // Distribution d'une nouvelle main : n_hole tours face cachée (les cartes du bas
-// se retournent), puis le flop commun pour la variante Échange.
+// se retournent), puis le flop pour le Hold'em s'il est déjà connu.
 async function animateNewHand() {
   const s = G.s;
   const holes = s.players.map((p) => p.n_cards);
@@ -325,7 +315,6 @@ async function animateNewHand() {
       if (!REDUCED) await sleep(25);
     }
   }
-  // flop commun de la variante Échange : posé face visible juste après la donne
   for (let j = 0; j < board.length; j++) {
     await flyCard("board", j, board[j]);
     s.board = board.slice(0, j + 1);
@@ -335,28 +324,42 @@ async function animateNewHand() {
   renderGame();
 }
 
-// Cartes qui ont changé de place depuis l'état précédent (échanges) : on les fait clignoter.
-function swappedSlots(prev, next) {
-  const marks = [];
-  if (!prev || prev.hand_no !== next.hand_no) return marks;
-  if (prev.board.length === next.board.length) {
-    next.board.forEach((c, i) => { if (prev.board[i] !== c) marks.push(["board", i]); });
-  }
+// Tirage : cartes du joueur du bas remplacées, et nombre de cartes tirées par chaque joueur.
+function drawnCards(prev, next) {
+  const out = { hand: [], seats: [] };
+  if (!prev || prev.hand_no !== next.hand_no) return out;
   const b = bottomPlayer();
   const pb = b != null ? prev.players[b] : null;
   const nb = b != null ? next.players[b] : null;
   if (pb && nb && pb.hole && nb.hole && pb.hole.length === nb.hole.length) {
-    nb.hole.forEach((c, i) => { if (pb.hole[i] !== c) marks.push(["hand", i]); });
+    nb.hole.forEach((c, i) => { if (pb.hole[i] !== c) out.hand.push(i); });
   }
-  return marks;
+  next.players.forEach((p, i) => {
+    if (i !== b && p.drew && prev.players[i].drew == null) out.seats.push([i, p.drew]);
+  });
+  return out;
 }
 
-async function flashSwapped(marks) {
-  if (!marks.length || REDUCED) return;
-  const els = marks.map(([zone, i]) => slotEl(zone, i)).filter(Boolean);
-  els.forEach((el) => el.classList.add("swapped"));
-  await sleep(520);
-  els.forEach((el) => el.classList.remove("swapped"));
+// Les cartes tirées partent du sabot : face visible pour le joueur du bas, de dos vers les sièges.
+async function animateDraw(next, drawn) {
+  if (!drawn.hand.length && !drawn.seats.length) return;
+  const b = bottomPlayer();
+  if (drawn.hand.length) {
+    const hole = next.players[b].hole;
+    G.s = { ...next, players: next.players.map((p, i) => (i === b ? { ...p, hole: hole.map((c, j) => (drawn.hand.includes(j) ? null : c)) } : p)) };
+    renderGame();
+    for (const j of drawn.hand) await flyCard("hand", j, hole[j]);
+  }
+  for (const [pi, k] of drawn.seats) {
+    const seat = seatEl(pi);
+    if (!seat) continue;
+    const minis = seat.querySelectorAll(".mini");
+    for (let j = 0; j < k && j < minis.length; j++) {
+      minis[j].className = "mini empty";
+      await flyBackTo(minis[j]);
+    }
+  }
+  G.s = next;
 }
 
 // Applique un nouvel état : bulle d'action, cartes du board qui arrivent, rendu.
@@ -373,7 +376,7 @@ async function applyState(next) {
 
   const sameHand = prev && prev.hand_no === next.hand_no;
   const newBoard = sameHand ? next.board.slice(prev.board.length) : [];
-  const marks = swappedSlots(prev, next);
+  const drawn = drawnCards(prev, next);
   G.s = next;
   if (newBoard.length) {
     // on garde l'ancien board à l'écran puis on fait voler les nouvelles cartes
@@ -386,8 +389,8 @@ async function applyState(next) {
     }
     G.s = next;
   }
+  await animateDraw(next, drawn);
   renderGame();
-  await flashSwapped(marks);
 }
 
 // ---------------------------------------------------------------- boucle de jeu
@@ -424,7 +427,7 @@ async function gameLoop() {
         for (let i = 0; i < nHole(); i++) await flyCard("hand", i, hole[i]);
         me.hole = hole;
       }
-      G.sel = { hand: [], flop: [] };
+      G.sel = [];
       break; // on attend le clic du joueur
     }
   } catch (e) {
@@ -466,7 +469,7 @@ async function nextHand() {
   G.busy = true;
   try {
     G.bubbles = {};
-    G.sel = { hand: [], flop: [] };
+    G.sel = [];
     if (G.mode === "local") G.viewer = null;
     G.s = await gApi(`/${G.id}/next`, {});
     await animateNewHand();
@@ -481,19 +484,19 @@ async function nextHand() {
 // Le « conseil » réutilise l'API du mode TRICHE sur la situation réelle.
 async function askAdvice() {
   if (!humanTurn()) return;
-  if (swapPhase()) return askBestSwap();
+  if (drawPhase()) return askBestDraw();
   const s = G.s, me = s.players[s.current];
-  const opp = s.players.filter((p, i) => i !== s.current && p.n_cards && !p.folded).length;
+  const opp = nOppInHand(s);
   $("g-advice").textContent = "Le bot réfléchit…";
   try {
     const d = await callApi({
       variant: VARIANT.key, hand: me.hole, board: s.board, n_opponents: Math.max(1, opp),
       pot: s.pot, to_call: s.legal.call_amount, n_sims: 4000, fold_equity: 0.3,
-      raise_size: null, effective_stack: me.stack, can_swap: canStillSwap(),
+      raise_size: null, effective_stack: me.stack, can_draw: canStillDraw(), dead: me.discards || [],
     });
     let txt = `Conseil : <b>${d.recommendation.toUpperCase()}</b> — équité ${pct(d.equity)}, cote du pot ${pct(d.pot_odds)}`;
-    if (d.swap && d.swap.give.length) {
-      txt += ` <small>(en comptant un échange ${d.swap.given.join(" ")} → ${d.swap.taken.join(" ")})</small>`;
+    if (d.draw) {
+      txt += ` <small>(en comptant le tirage : ${d.draw.discard.length ? "jeter " + d.draw.discarded.map(label).join(" ") : "servi"})</small>`;
     }
     $("g-advice").innerHTML = txt;
   } catch (e) {
@@ -521,7 +524,7 @@ async function startGame(cfg) {
   $("result").hidden = true;
   G.mode = cfg.mode;
   G.bubbles = {};
-  G.sel = { hand: [], flop: [] };
+  G.sel = [];
   G.me = cfg.mode === "solo" ? 0 : null;
   G.viewer = G.me;
   G.s = null;
@@ -561,9 +564,9 @@ document.querySelectorAll(".g-quick button").forEach((b) => {
     updateRaiseLabel();
   };
 });
-$("g-swap-btn").onclick = () => humanSwap([...G.sel.hand], [...G.sel.flop]);
-$("g-swap-keep").onclick = () => humanSwap([], []);
-$("g-swap-best").onclick = askBestSwap;
+$("g-draw-btn").onclick = () => humanDraw([...G.sel]);
+$("g-draw-keep").onclick = () => humanDraw([]);
+$("g-draw-best").onclick = askBestDraw;
 $("g-next").onclick = nextHand;
 $("g-menu").onclick = () => openSetup();
 $("g-advice-btn").onclick = askAdvice;

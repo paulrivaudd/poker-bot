@@ -54,7 +54,8 @@ Windows PowerShell : `.venv\Scripts\Activate.ps1` (si bloqué : `Set-ExecutionPo
 Flask sert aussi le front-end : une seule commande suffit.
 Pour développer le front seul : `cd frontend; python -m http.server 8000`.
 
-Dans `frontend/app.js`, `USE_MOCK = true` utilise `mock/analyze.json` sans back-end.
+Dans `frontend/app.js`, `USE_MOCK = true` utilise `mock/variants.json` et `mock/analyze.json`
+sans back-end (`mock/variants.json` est vérifié par un test : il reste identique à `/api/variants`).
 
 ---
 
@@ -128,7 +129,8 @@ poker-bot/
 │   │   └── bot.py               joueurs ordinateur : equity_curve / draw_equity + analyze
 │   │
 │   ├── api/                     ── pôle C : la frontière HTTP ──
-│   │   ├── validation.py        contrôle et normalise tout ce qui entre (une seule porte)
+│   │   ├── validation.py        contrôle et normalise tout ce qui entre (une seule porte) :
+│   │   │                        parse_analyze_request(), parse_new_game_request()
 │   │   ├── routes.py            /api/health, /api/variants, /api/analyze  (mode TRICHE)
 │   │   └── game_routes.py       /api/game/*  (mode JEU), parties gardées en mémoire
 │   │
@@ -138,15 +140,17 @@ poker-bot/
 │       ├── test_evaluator.py    ordre des mains, cas limites (roue, kickers)
 │       ├── test_montecarlo.py   équité : bornes, cohérence, convergence
 │       ├── test_decision.py     formules d'EV et recommandations
+│       ├── test_validation.py   entrées refusées / normalisées par api/validation.py
 │       ├── test_draw.py         Poker 5 cartes : stratégie de tirage et équité
 │       ├── test_game.py         déroulement d'une main, pots annexes, tirages
-│       └── test_api.py          routes, codes d'erreur, parties complètes
+│       └── test_api.py          routes, codes d'erreur (404, 400) de chaque route, parties complètes
 │
 └── frontend/                    ── pôle D : l'interface ──
     ├── index.html               une seule page ; le mode et la variante sont des data-attributs
     ├── style.css                table, croupier, cartes, panneaux ; variantes en CSS
     ├── app.js                   variantes, cases de cartes, sélecteur, mode TRICHE, écrans de départ
     ├── game.js                  mode JEU : boucle de jeu, sièges, tirages, animations
+    ├── mock/variants.json       copie exacte de /api/variants (contrôlée par test_api.py)
     ├── mock/analyze.json        réponse d'exemple pour travailler sans back-end
     └── assets/                  dealer.png (optionnel : sinon le croupier SVG est utilisé)
 ```
@@ -178,7 +182,12 @@ clic sur « Analyser »                                       frontend/app.js
 ## Le flux d'une main (mode JEU)
 
 Toute la règle du jeu est **côté serveur** : le front n'affiche que l'état reçu et anime les
-changements. Une seule instance de `Game` par partie, gardée en mémoire du serveur.
+changements. Une seule instance de `Game` par partie, gardée en mémoire du serveur
+(dictionnaire `GAMES`, 50 parties au plus).
+
+> **Limite assumée.** Cet état en mémoire suppose un seul processus serveur et disparaît au
+> redémarrage. Pour plusieurs processus, il faudrait stocker les parties à part (base de
+> données ou Redis), ce qui ferait passer l'architecture client-serveur de 2 à 3 tiers.
 
 ```
 startGame()  ──POST /api/game/new──▶  Game(variant=…) + start_hand()
@@ -218,10 +227,10 @@ tout le code la lit.
 | `game/table.py` | la suite des rues vient de la variante ; la phase `draw` s'insère avant le tour d'enchères de la rue `draw` |
 | `game/bot.py` | équité via `draw_equity` en 5 cartes ; pendant le tirage, il jette l'écart conseillé |
 | `api/` | `variant` est validé puis transmis ; `/api/analyze` renvoie en plus le champ `draw` |
-| `frontend/` | une table `VARIANTS` jumelle pilote le nombre de cases, les libellés et le CSS (`data-variant`) |
+| `frontend/` | **aucune copie** : `VARIANTS` est chargé au démarrage via `GET /api/variants`, puis pilote le nombre de cases, les libellés et le CSS (`data-variant`) |
 
-En pratique, **ajouter une troisième variante** demande : une entrée dans `VARIANTS` (des
-deux côtés), et du code neuf seulement pour une mécanique vraiment nouvelle (comme
+En pratique, **ajouter une troisième variante** demande : une entrée dans `VARIANTS` (côté
+serveur seulement, le front la reçoit par l'API), et du code neuf seulement pour une mécanique vraiment nouvelle (comme
 `engine/draw.py` l'a été pour le tirage).
 
 ## Règles de travail

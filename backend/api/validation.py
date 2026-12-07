@@ -1,10 +1,19 @@
 """Validation des entrées de l'API (pôle C)."""
 from engine.cards import is_valid_card
-from engine.variants import DEFAULT_VARIANT, VARIANTS
+from engine.variants import Variant, get as get_variant
 
 
 class ValidationError(ValueError):
     pass
+
+
+def _variant(data: dict) -> Variant:
+    """Variante demandée (défaut : DEFAULT_VARIANT)."""
+    key = data.get("variant")
+    try:
+        return get_variant(key)
+    except KeyError:
+        raise ValidationError(f"Variante inconnue : {key!r}") from None
 
 
 def _enumerate(sizes) -> str:
@@ -15,10 +24,7 @@ def parse_analyze_request(data) -> dict:
     if not isinstance(data, dict):
         raise ValidationError("Corps JSON attendu")
 
-    key = data.get("variant") or DEFAULT_VARIANT
-    if key not in VARIANTS:
-        raise ValidationError(f"Variante inconnue : {key!r}")
-    v = VARIANTS[key]
+    v = _variant(data)
 
     hand = data.get("hand")
     board = data.get("board", [])
@@ -80,3 +86,32 @@ def parse_analyze_request(data) -> dict:
             "raise_size": raise_size, "fold_equity": fold_equity,
             "players_behind": players_behind, "effective_stack": effective_stack,
             "implied_fraction": implied_fraction}
+
+
+MAX_NAME = 16
+
+
+def parse_new_game_request(data) -> dict:
+    """Paramètres de POST /api/game/new : variante, sièges, tapis et blindes."""
+    if not isinstance(data, dict):
+        raise ValidationError("Corps JSON attendu")
+    v = _variant(data)
+
+    players = data.get("players")
+    if not isinstance(players, list) or not 2 <= len(players) <= v.max_players:
+        raise ValidationError(f"Il faut entre 2 et {v.max_players} joueurs pour « {v.name} »")
+    if not all(isinstance(p, dict) for p in players):
+        raise ValidationError("Chaque joueur doit être un objet {name, bot}")
+    seats = [(str(p.get("name") or f"Joueur {i + 1}")[:MAX_NAME], bool(p.get("bot")))
+             for i, p in enumerate(players)]
+
+    try:
+        stack = int(data.get("stack", 1000))
+        sb = int(data.get("small_blind", 5))
+        bb = int(data.get("big_blind", 2 * sb))
+    except (TypeError, ValueError):
+        raise ValidationError("Paramètres numériques invalides")
+    if not (stack > 0 and 0 < sb <= bb < stack):
+        raise ValidationError("Il faut 0 < petite blinde ≤ grosse blinde < tapis")
+
+    return {"variant": v.key, "seats": seats, "stack": stack, "small_blind": sb, "big_blind": bb}

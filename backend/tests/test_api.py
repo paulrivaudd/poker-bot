@@ -61,6 +61,9 @@ def test_custom_raise(client):
 
 
 # ---------- mode JEU ----------
+DUO_API = [{"name": "Moi"}, {"name": "Bot", "bot": True}]
+
+
 def _new(client, players=None):
     players = players or [{"name": "Moi"}, {"name": "Bot", "bot": True}]
     return client.post("/api/game/new", json={"players": players, "stack": 500})
@@ -215,3 +218,78 @@ def test_game_draw_tirage_illegal(client):
         "variant": "draw", "players": [{"name": "A"}, {"name": "B"}], "stack": 500}).get_json()["id"]
     r = client.post(f"/api/game/{gid}/action", json={"action": "draw", "discard": [0]})
     assert r.status_code == 400   # on est en phase d'encheres, pas de tirage
+
+
+# ---------- mode JEU : cas d'erreur de chaque route ----------
+BOTS = [{"name": "B1", "bot": True}, {"name": "B2", "bot": True}]
+
+
+@pytest.mark.parametrize("method, path", [
+    ("post", "/api/game/inconnu/action"),
+    ("post", "/api/game/inconnu/bot"),
+    ("post", "/api/game/inconnu/next"),
+])
+def test_game_partie_introuvable(client, method, path):
+    r = getattr(client, method)(path, json={"action": "check"})
+    assert r.status_code == 404 and "error" in r.get_json()
+
+
+@pytest.mark.parametrize("payload", [
+    {"players": DUO_API, "variant": "omaha"},
+    {"players": DUO_API, "stack": "abc"},
+    {"players": DUO_API, "small_blind": 50, "big_blind": 10},
+    {"players": DUO_API, "stack": 10, "big_blind": 10},
+])
+def test_game_new_parametres_invalides(client, payload):
+    r = client.post("/api/game/new", json=payload)
+    assert r.status_code == 400 and "error" in r.get_json()
+
+
+def test_game_action_humaine_au_tour_d_un_bot(client):
+    gid = client.post("/api/game/new", json={"players": BOTS}).get_json()["id"]
+    r = client.post(f"/api/game/{gid}/action", json={"action": "fold"})
+    assert r.status_code == 400 and "ordinateur" in r.get_json()["error"]
+
+
+def test_game_actions_apres_la_fin_de_la_main(client):
+    gid = client.post("/api/game/new", json={"players": BOTS}).get_json()["id"]
+    for _ in range(100):
+        if client.get(f"/api/game/{gid}").get_json()["hand_over"]:
+            break
+        assert client.post(f"/api/game/{gid}/bot").status_code == 200
+    assert client.post(f"/api/game/{gid}/action", json={"action": "check"}).status_code == 400
+    assert client.post(f"/api/game/{gid}/bot").status_code == 400
+
+
+def test_game_partie_finie_pas_de_main_suivante(client):
+    # tapis minuscule : un des deux bots finit forcément ruiné
+    gid = client.post("/api/game/new", json={"players": BOTS, "stack": 3, "small_blind": 1,
+                                             "big_blind": 2}).get_json()["id"]
+    for _ in range(500):
+        d = client.get(f"/api/game/{gid}").get_json()
+        if d["game_over"]:
+            break
+        if d["hand_over"]:
+            assert client.post(f"/api/game/{gid}/next").status_code == 200
+        else:
+            assert client.post(f"/api/game/{gid}/bot").status_code == 200
+    assert d["game_over"]
+    assert client.post(f"/api/game/{gid}/next").status_code == 400
+
+
+def test_game_plus_ancienne_partie_oubliee(client, monkeypatch):
+    from api import game_routes
+    monkeypatch.setattr(game_routes, "MAX_GAMES", 2)
+    monkeypatch.setattr(game_routes, "GAMES", {})
+    ids = [_new(client).get_json()["id"] for _ in range(3)]
+    assert client.get(f"/api/game/{ids[0]}").status_code == 404
+    assert all(client.get(f"/api/game/{g}").status_code == 200 for g in ids[1:])
+
+
+def test_mock_variants_a_jour(client):
+    """Le mock du front doit être exactement la réponse de /api/variants (pas de copie qui diverge)."""
+    import json
+    import os
+    path = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "mock", "variants.json")
+    with open(path, encoding="utf-8") as f:
+        assert json.load(f) == client.get("/api/variants").get_json()

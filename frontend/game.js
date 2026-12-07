@@ -6,7 +6,7 @@
 // phase `draw` : le joueur clique les cartes de sa main à jeter et valide ;
 // le serveur les remplace par des cartes de la pioche.
 
-const GAME_API = location.port === "5000" ? "/api/game" : "http://localhost:5000/api/game";
+const GAME_API = API_BASE + "/game";  // API_BASE vient de app.js (chargé avant)
 
 const G = {
   id: null,
@@ -227,7 +227,7 @@ async function humanDraw(discard) {
 // Reste-t-il un tirage à venir pour le joueur courant ? (sinon sa main est figée)
 function canStillDraw() {
   const s = G.s;
-  if (!VARIANT.drawStreets) return false;
+  if (!VARIANT.drawStreets.length) return false;
   if (s.phase === "draw") return true;
   const later = VARIANT.streets.slice(VARIANT.streets.indexOf(s.street) + 1);
   return later.some((st) => VARIANT.drawStreets.includes(st));

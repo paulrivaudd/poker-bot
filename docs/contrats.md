@@ -7,8 +7,8 @@ Chaîne de 2 caractères : rang `23456789TJQKA` + couleur `shdc`.
 Exemples : `"As"`, `"Td"`, `"7h"`.
 
 ## Variantes (`backend/engine/variants.py`)
-Deux variantes, décrites par une **table unique** côté back-end (`VARIANTS`) et recopiée
-côté front (`VARIANTS` dans `frontend/app.js`). Tout le reste du projet est commun.
+Deux variantes, décrites par une **table unique** côté back-end (`VARIANTS`). Le front n'en
+garde aucune copie : il la lit au démarrage via `GET /api/variants`. Tout le reste du projet est commun.
 
 | clé | nom | cartes en main | cartes communes comptant dans la main | rues | joueurs max |
 |---|---|---|---|---|---|
@@ -208,7 +208,8 @@ Erreur `400` : `{"error": "message"}`
 `{"status": "ok"}`
 
 ### `GET /api/variants`
-La table des variantes, pour que le front se configure tout seul :
+La table des variantes, lue par le front au démarrage (`loadVariants()` dans `app.js`) ;
+`frontend/mock/variants.json` en est la copie exacte pour `USE_MOCK` :
 ```json
 {"holdem": {"name": "Texas Hold'em", "n_hole": 2, "final_board": 5, "board_sizes": [0,3,4,5],
             "streets": ["preflop","flop","turn","river"], "draw_streets": [],
@@ -221,6 +222,8 @@ La table des variantes, pour que le front se configure tout seul :
 ### Mode JEU : `/api/game`
 Toutes les routes acceptent `?viewer=<index>` (joueur dont on veut voir les cartes).
 - `POST /api/game/new` `{"variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot 1", "bot": true}], "stack": 1000, "small_blind": 5, "big_blind": 10}` → état, première main distribuée
+  - validé par `parse_new_game_request()` (`api/validation.py`) : 400 si variante inconnue, nombre de joueurs hors de `[2, max_players]`, paramètres non numériques ou si l'on n'a pas `0 < small_blind ≤ big_blind < stack`
+  - toutes les routes `/<id>/…` renvoient 404 si la partie est inconnue
 - `GET /api/game/<id>` → état
 - `POST /api/game/<id>/action` `{"action": "raise", "amount": 60}` → joue pour l'humain dont c'est le tour
 - `POST /api/game/<id>/action` `{"action": "draw", "discard": [1,2]}` → tirage pendant une phase `draw`

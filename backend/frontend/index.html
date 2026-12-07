@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Poker Bot</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body data-mode="cheat" data-variant="holdem">
+  <main>
+    <header>
+      <h1>♠ Poker Bot</h1>
+      <p class="sub" id="subtitle">Texas Hold'em No-Limit — aide à la décision</p>
+    </header>
+
+    <section class="scene" id="scene">
+      <!-- Croupier : photo si frontend/assets/dealer.png existe, sinon illustration SVG -->
+      <div class="dealer-wrap" id="dealer-wrap">
+        <img id="dealer-photo" class="dealer-photo" src="assets/dealer.png" alt="" hidden
+             onload="this.hidden=false; document.getElementById('dealer').style.display='none'"
+             onerror="this.remove()">
+        <svg id="dealer" class="dealer" viewBox="0 0 240 170" aria-hidden="true">
+          <g class="torso">
+            <path d="M28 172 Q34 112 88 100 L152 100 Q206 112 212 172 Z" fill="#f4f1ea"/>
+            <path d="M28 172 Q34 112 88 100 L104 100 L120 168 L120 172 Z" fill="#1c1c24"/>
+            <path d="M212 172 Q206 112 152 100 L136 100 L120 168 L120 172 Z" fill="#1c1c24"/>
+            <circle cx="114" cy="140" r="2.2" fill="#c9a24a"/><circle cx="114" cy="156" r="2.2" fill="#c9a24a"/>
+            <rect x="107" y="80" width="26" height="24" rx="8" fill="#d9a07b"/>
+            <path d="M106 103 L120 110 L106 117 Z M134 103 L120 110 L134 117 Z" fill="#a51f2b"/>
+            <circle cx="120" cy="110" r="3.5" fill="#7f1620"/>
+            <g class="head">
+              <ellipse cx="93" cy="62" rx="5" ry="8" fill="#d9a07b"/>
+              <ellipse cx="147" cy="62" rx="5" ry="8" fill="#d9a07b"/>
+              <ellipse cx="120" cy="60" rx="27" ry="31" fill="#e6b38e"/>
+              <path d="M93 56 Q92 26 120 26 Q150 26 147 56 Q144 38 128 38 Q108 40 98 46 Q95 50 93 56 Z" fill="#2b1d16"/>
+              <path d="M104 52 L114 51 M126 51 L136 52" stroke="#2b1d16" stroke-width="2.5" stroke-linecap="round"/>
+              <g class="eyes">
+                <ellipse cx="109" cy="60" rx="3" ry="3.4" fill="#1e1410"/>
+                <ellipse cx="131" cy="60" rx="3" ry="3.4" fill="#1e1410"/>
+              </g>
+              <path d="M120 62 Q117 72 121 73" stroke="#b9805e" stroke-width="2" fill="none" stroke-linecap="round"/>
+              <path d="M110 79 Q120 85 130 79" stroke="#8a4b3a" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+            </g>
+          </g>
+          <g class="arm-l">
+            <path d="M58 118 Q44 140 62 168 L84 168 Q70 142 80 124 Z" fill="#f4f1ea"/>
+            <ellipse cx="74" cy="166" rx="11" ry="8" fill="#e6b38e"/>
+          </g>
+          <g class="arm-r">
+            <path d="M182 118 Q196 140 178 168 L156 168 Q170 142 160 124 Z" fill="#f4f1ea"/>
+            <ellipse cx="166" cy="166" rx="11" ry="8" fill="#e6b38e"/>
+          </g>
+        </svg>
+      </div>
+
+      <div class="felt">
+        <div id="seats"></div>
+        <div class="pot-display game-only" id="pot-display"></div>
+        <div class="banner game-only" id="banner" hidden></div>
+        <div class="deck" id="deck"><div class="card-back"></div><div class="card-back"></div><div class="card-back"></div></div>
+        <div class="zone board-zone">
+          <h2 id="board-label">Board</h2>
+          <div class="slots" id="board-slots"></div>
+        </div>
+        <div class="zone hand-zone">
+          <div class="slots" id="hand-slots"></div>
+          <h2 id="hand-label">Ma main</h2>
+          <div class="me-info game-only" id="me-info"></div>
+        </div>
+      </div>
+    </section>
+    <p class="hint cheat-only">Clique sur une case puis sur une carte. Clic sur une carte posée pour la retirer.</p>
+
+    <div class="deal cheat-only">
+      <button id="deal-new">🎲 Nouvelle donne</button>
+      <button id="deal-hand">🎲 Main</button>
+      <button id="deal-next">Flop →</button>
+      <button id="open-setup">☰ Menu</button>
+      <label class="check"><input type="checkbox" id="auto" checked> Analyse auto</label>
+    </div>
+
+    <section id="picker" class="cheat-only"></section>
+
+    <section class="params cheat-only">
+      <label>Adversaires
+        <input id="n_opponents" type="number" min="1" max="9" value="1">
+      </label>
+      <label>Pot
+        <input id="pot" type="number" min="0" step="any" value="100">
+      </label>
+      <label>Mise à suivre
+        <input id="to_call" type="number" min="0" step="any" value="20">
+      </label>
+      <label>Relance (montant ajouté)
+        <input id="raise_size" type="number" min="0" step="any" placeholder="auto : taille du pot">
+      </label>
+      <label>Joueurs qui parlent après moi
+        <input id="players_behind" type="number" min="0" max="9" value="0">
+      </label>
+      <label class="draw-only"><span>Tirage encore à venir ?</span>
+        <select id="can_draw">
+          <option value="1" selected>Oui : je peux encore jeter des cartes</option>
+          <option value="0">Non : j'ai tiré, ma main est figée</option>
+        </select>
+      </label>
+      <label class="holdem-only"><span>Tapis effectif <small>(vide = ignoré)</small></span>
+        <input id="effective_stack" type="number" min="0" step="any" placeholder="ex. 1000">
+      </label>
+      <label class="holdem-only"><span>Part du tapis si brelan : <b id="if-val">50 %</b></span>
+        <input id="implied_fraction" type="range" min="0" max="100" value="50">
+      </label>
+      <label><span>Fold equity par adversaire : <b id="fe-val">30 %</b></span>
+        <input id="fold_equity" type="range" min="0" max="100" value="30">
+      </label>
+      <label>Simulations
+        <select id="n_sims">
+          <option value="2000">2 000 (rapide)</option>
+          <option value="10000" selected>10 000</option>
+          <option value="50000">50 000 (précis)</option>
+        </select>
+      </label>
+    </section>
+
+    <div class="actions cheat-only">
+      <button id="analyze" class="primary">Analyser</button>
+      <button id="reset">Réinitialiser</button>
+    </div>
+
+    <p id="status" class="cheat-only"></p>
+
+    <!-- ===== Mode JEU ===== -->
+    <section id="game-ui" class="game-only">
+      <!-- Tour de tirage (Poker 5 cartes) -->
+      <div class="g-swap" id="g-draw" hidden>
+        <p class="g-swap-hint" id="g-draw-hint"></p>
+        <div class="g-swap-row">
+          <button id="g-draw-btn" class="g-btn raise">Tirer</button>
+          <button id="g-draw-keep" class="g-btn call">Servi (je garde tout)</button>
+          <button id="g-draw-best">💡 Meilleur tirage</button>
+        </div>
+      </div>
+      <!-- Tour d'enchères -->
+      <div class="g-actions" id="g-actions">
+        <button id="g-fold" class="g-btn fold">Se coucher</button>
+        <button id="g-call" class="g-btn call">Suivre</button>
+        <div class="g-raise" id="g-raise">
+          <div class="g-quick">
+            <button data-frac="0.5">½ pot</button>
+            <button data-frac="1">Pot</button>
+            <button data-frac="all">Tapis</button>
+          </div>
+          <input type="range" id="g-raise-range">
+          <div class="g-raise-row">
+            <input type="number" id="g-raise-amount">
+            <button id="g-raise-btn" class="g-btn raise">Relancer</button>
+          </div>
+        </div>
+      </div>
+      <div class="g-bar">
+        <button id="g-advice-btn">💡 Conseil du bot</button>
+        <span id="g-advice"></span>
+        <button id="g-next" class="primary" hidden>Main suivante →</button>
+        <button id="g-menu">☰ Menu</button>
+      </div>
+      <p id="g-status"></p>
+      <ol class="g-log" id="g-log"></ol>
+    </section>
+
+    <section id="result" class="cheat-only" hidden>
+      <div class="swap-advice" id="r-draw" hidden></div>
+      <div class="reco" id="r-reco"></div>
+      <p class="hand-name" id="r-hand-name"></p>
+
+      <div class="bar">
+        <div class="bar-win" id="bar-win"></div>
+        <div class="bar-tie" id="bar-tie"></div>
+        <div class="bar-lose" id="bar-lose"></div>
+      </div>
+      <div class="legend">
+        <span><i class="dot win"></i>Gagne <b id="r-win"></b></span>
+        <span><i class="dot tie"></i>Partage <b id="r-tie"></b></span>
+        <span><i class="dot lose"></i>Perd <b id="r-lose"></b></span>
+      </div>
+
+      <div class="stats">
+        <div><span>Équité</span><b id="r-equity"></b><small id="r-ci"></small></div>
+        <div><span>Cote du pot</span><b id="r-pot-odds"></b></div>
+        <div><span>EV fold</span><b id="r-ev-fold"></b></div>
+        <div><span id="r-ev-passive-label">EV call</span><b id="r-ev-passive"></b></div>
+        <div><span id="r-ev-raise-label">EV raise</span><b id="r-ev-raise"></b><small id="r-allfold"></small></div>
+      </div>
+      <p class="extra" id="r-extra"></p>
+    </section>
+  </main>
+  <div class="overlay" id="setup">
+    <div class="setup-box" id="setup-box"></div>
+  </div>
+  <div class="overlay" id="handoff" hidden>
+    <div class="setup-box">
+      <h2 id="handoff-title">Au tour de …</h2>
+      <p>Passe l'ordinateur à ce joueur. Les autres ne regardent pas !</p>
+      <button class="primary" id="handoff-btn">Voir mes cartes</button>
+    </div>
+  </div>
+  <script src="app.js"></script>
+  <script src="game.js"></script>
+</body>
+</html>

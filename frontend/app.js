@@ -1,6 +1,8 @@
 // Pôle D
 const USE_MOCK = false;  // true : pas besoin du back-end
-const API_URL = location.port === "5000" ? "/api/analyze" : "http://localhost:5000/api/analyze";
+// Base de l'API, partagée avec game.js : servi par Flask (port 5000) ou ouvert à part.
+const API_BASE = location.port === "5000" ? "/api" : "http://localhost:5000/api";
+const API_URL = API_BASE + "/analyze";
 
 const RANKS = "AKQJT98765432";
 const SUITS = { s: "♠︎", h: "♥︎", d: "♦︎", c: "♣︎" };
@@ -11,20 +13,27 @@ const pct = (x) => (100 * x).toFixed(1) + " %";
 const fmt = (x) => (x >= 0 ? "+" : "") + x.toFixed(1);
 const signedPct = (x) => (x >= 0 ? "+" : "−") + pct(Math.abs(x));
 
-// ---------- Variantes (doit rester aligné sur backend/engine/variants.py) ----------
-const VARIANTS = {
-  holdem: {
-    key: "holdem", name: "Texas Hold'em", hole: 2, board: 5, maxDraw: 0, maxPlayers: 10,
-    boardSizes: [0, 3, 4, 5], boardLabel: "Board",
-    sub: "Texas Hold'em No-Limit — aide à la décision",
-  },
-  draw: {
-    key: "draw", name: "Poker 5 cartes", hole: 5, board: 0, maxDraw: 5, maxPlayers: 7,
-    boardSizes: [0], boardLabel: "", streets: ["deal", "draw"], drawStreets: ["draw"],
-    sub: "Poker 5 cartes — aide à la décision",
-  },
-};
-let VARIANT = VARIANTS.holdem;
+// ---------- Variantes ----------
+// Source unique : backend/engine/variants.py, lue au démarrage via GET /api/variants.
+// Le front n'en garde aucune copie : ajouter une variante côté serveur suffit.
+let VARIANTS = {};
+let VARIANT = null;
+
+// Réponse de l'API (snake_case) -> noms utilisés par le front.
+function toFrontVariant(key, v) {
+  return {
+    key, name: v.name, hole: v.n_hole, board: v.final_board, maxDraw: v.max_draw,
+    maxPlayers: v.max_players, boardSizes: v.board_sizes, streets: v.streets,
+    drawStreets: v.draw_streets, boardLabel: v.final_board ? "Board" : "",
+  };
+}
+
+async function loadVariants() {
+  const r = await fetch(USE_MOCK ? "mock/variants.json" : API_BASE + "/variants");
+  if (!r.ok) throw new Error("GET /api/variants a échoué");
+  const data = await r.json();
+  VARIANTS = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, toFrontVariant(k, v)]));
+}
 
 // État : `hole` cases pour la main + `board` cases pour les cartes communes (aucune en 5 cartes).
 // Poker 5 cartes : `drawHint` = indices des cartes à jeter conseillées, `dead` = cartes déjà jetées.
@@ -651,7 +660,17 @@ $("n_opponents").oninput = () => {
   renderSeats(true);
 };
 
-setVariant("holdem");
-renderSeats();
-render();
-openSetup();
+// Démarrage : on attend la table des variantes avant de dessiner quoi que ce soit.
+(async () => {
+  try {
+    await loadVariants();
+  } catch (e) {
+    $("subtitle").textContent = "Serveur injoignable : lance « python backend/app.py » "
+      + "(ou passe USE_MOCK à true dans app.js).";
+    return;
+  }
+  setVariant("holdem");
+  renderSeats();
+  render();
+  openSetup();
+})();

@@ -1,0 +1,39 @@
+{
+  "draw": {
+    "board_sizes": [
+      0
+    ],
+    "draw_streets": [
+      "draw"
+    ],
+    "final_board": 0,
+    "max_draw": 5,
+    "max_players": 7,
+    "n_hole": 5,
+    "name": "Poker 5 cartes",
+    "streets": [
+      "deal",
+      "draw"
+    ]
+  },
+  "holdem": {
+    "board_sizes": [
+      0,
+      3,
+      4,
+      5
+    ],
+    "draw_streets": [],
+    "final_board": 5,
+    "max_draw": 0,
+    "max_players": 10,
+    "n_hole": 2,
+    "name": "Texas Hold'em",
+    "streets": [
+      "preflop",
+      "flop",
+      "turn",
+      "river"
+    ]
+  }
+}

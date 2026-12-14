@@ -1,3 +1,5 @@
+import pytest
+
 from decision import analyze
 from decision.decision import default_raise_size, ev_call, ev_raise, pot_odds
 
@@ -45,17 +47,18 @@ from decision.decision import expected_pot_if_call, p_set_next  # noqa: E402
 
 
 def test_p_set_preflop_et_flop():
-    assert abs(p_set_next(["7s", "7h"], []) - 0.1176) < 1e-3          # ≈ 11,8 % au flop
-    assert abs(p_set_next(["7s", "7h"], ["2c", "9d", "Kh"]) - 2 / 47) < 1e-12
-    assert p_set_next(["7s", "7h"], ["7c", "9d", "Kh"]) is None        # déjà brelan
-    assert p_set_next(["As", "Kh"], []) is None                        # pas une paire
+    assert p_set_next(["7s", "7h"], []) == pytest.approx(0.1176, abs=1e-3)  # ≈ 11,8 % au flop
+    assert p_set_next(["7s", "7h"], ["2c", "9d", "Kh"]) == pytest.approx(2 / 47, abs=1e-12)
+    assert p_set_next(["7s", "7h"], ["7c", "9d", "Kh"]) is None  # déjà brelan
+    assert p_set_next(["As", "Kh"], []) is None  # pas une paire
 
 
 def test_cotes_implicites_rendent_le_call_rentable():
     # 22 contre une relance : équité directe trop faible, mais gros tapis derrière
     sans = analyze(0.10, 30, 20, fold_equity=0.3, hand=["2c", "2d"], board=[])
-    avec = analyze(0.10, 30, 20, fold_equity=0.3, hand=["2c", "2d"], board=[],
-                   effective_stack=2000, implied_fraction=0.5)
+    avec = analyze(
+        0.10, 30, 20, fold_equity=0.3, hand=["2c", "2d"], board=[], effective_stack=2000, implied_fraction=0.5
+    )
     assert sans["recommendation"] == "fold"
     assert avec["ev_call_implied"] > 0 and avec["recommendation"] in ("call", "raise")
     # tapis effectif court : pas de cotes implicites
@@ -71,7 +74,7 @@ def test_multiway_le_pot_grossit():
 
 def test_fold_equity_puissance_n():
     r = analyze(0.1, 100, 20, fold_equity=0.3, n_opponents=9)
-    assert abs(r["p_all_fold"] - 0.3 ** 9) < 1e-12
+    assert abs(r["p_all_fold"] - 0.3**9) < 1e-12
     # le bluff qui marchait en heads-up ne marche plus contre 9 joueurs
     assert analyze(0.1, 100, 20, fold_equity=0.8)["recommendation"] == "raise"
     assert analyze(0.1, 100, 20, fold_equity=0.8, n_opponents=9)["recommendation"] != "raise"

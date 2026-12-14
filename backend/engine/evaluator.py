@@ -4,12 +4,20 @@
 et des couleurs. Le score est un int comparable :
     catégorie * 16^5 + kickers (5 rangs, 4 bits chacun).
 """
+
 from engine.cards import parse
 
 HIGH_CARD, PAIR, TWO_PAIR, TRIPS, STRAIGHT, FLUSH, FULL_HOUSE, QUADS, STRAIGHT_FLUSH = range(9)
 CATEGORY_NAMES = [
-    "Carte haute", "Paire", "Double paire", "Brelan", "Quinte",
-    "Couleur", "Full", "Carré", "Quinte flush",
+    "Carte haute",
+    "Paire",
+    "Double paire",
+    "Brelan",
+    "Quinte",
+    "Couleur",
+    "Full",
+    "Carré",
+    "Quinte flush",
 ]
 
 
@@ -25,7 +33,7 @@ def _straight_high(ranks: set[int]) -> int:
     for high in range(12, 3, -1):
         if all((high - k) in ranks for k in range(5)):
             return high
-    if {12, 0, 1, 2, 3} <= ranks:      # roue A-2-3-4-5
+    if {12, 0, 1, 2, 3} <= ranks:  # roue A-2-3-4-5
         return 3
     return -1
 
@@ -79,7 +87,7 @@ def evaluate_parsed(cards: list[tuple[int, int]]) -> int:
         return _score(STRAIGHT, [st])
 
     if trips:
-        return _score(TRIPS, [trips[0]] + singles[:2])
+        return _score(TRIPS, [trips[0], *singles[:2]])
 
     if len(pairs) >= 2:
         hi, lo = pairs[0], pairs[1]
@@ -87,7 +95,7 @@ def evaluate_parsed(cards: list[tuple[int, int]]) -> int:
         return _score(TWO_PAIR, [hi, lo, kicker])
 
     if pairs:
-        return _score(PAIR, [pairs[0]] + singles[:3])
+        return _score(PAIR, [pairs[0], *singles[:3]])
 
     return _score(HIGH_CARD, singles[:5])
 
@@ -99,7 +107,7 @@ def evaluate(cards: list[str]) -> int:
 
 
 def category(score: int) -> int:
-    return score // 16 ** 5
+    return score // 16**5
 
 
 def hand_name(cards: list[str]) -> str:

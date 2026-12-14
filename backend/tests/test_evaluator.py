@@ -9,17 +9,17 @@ def test_wrong_size():
 
 
 ORDERED = [
-    ["2h", "5d", "8c", "Js", "Kh"],          # carte haute
-    ["2h", "2d", "8c", "Js", "Kh"],          # paire
-    ["2h", "2d", "8c", "8s", "Kh"],          # double paire
-    ["2h", "2d", "2c", "8s", "Kh"],          # brelan
-    ["As", "2d", "3h", "4s", "5c"],          # roue
-    ["5c", "6d", "7h", "8s", "9c"],          # quinte
-    ["2h", "5h", "8h", "Jh", "Kh"],          # couleur
-    ["2h", "2d", "2c", "8s", "8h"],          # full
-    ["2h", "2d", "2c", "2s", "Kh"],          # carré
-    ["As", "2s", "3s", "4s", "5s"],          # quinte flush roue
-    ["Ts", "Js", "Qs", "Ks", "As"],          # quinte flush royale
+    ["2h", "5d", "8c", "Js", "Kh"],  # carte haute
+    ["2h", "2d", "8c", "Js", "Kh"],  # paire
+    ["2h", "2d", "8c", "8s", "Kh"],  # double paire
+    ["2h", "2d", "2c", "8s", "Kh"],  # brelan
+    ["As", "2d", "3h", "4s", "5c"],  # roue
+    ["5c", "6d", "7h", "8s", "9c"],  # quinte
+    ["2h", "5h", "8h", "Jh", "Kh"],  # couleur
+    ["2h", "2d", "2c", "8s", "8h"],  # full
+    ["2h", "2d", "2c", "2s", "Kh"],  # carré
+    ["As", "2s", "3s", "4s", "5s"],  # quinte flush roue
+    ["Ts", "Js", "Qs", "Ks", "As"],  # quinte flush royale
 ]
 
 

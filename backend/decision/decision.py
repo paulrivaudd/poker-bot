@@ -27,6 +27,7 @@ effectif restant. EV implicite = P(brelan) × gain attendu − to_call.
 Hypothèses : on gagne toujours quand on touche (on néglige brelan contre
 brelan supérieur) et on ne paie rien de plus quand on rate.
 """
+
 from math import comb
 
 
@@ -35,14 +36,16 @@ def pot_odds(pot: float, to_call: float) -> float:
     return to_call / total if total > 0 else 0.0
 
 
-def expected_pot_if_call(pot: float, to_call: float, players_behind: int = 0,
-                         fold_equity: float = 0.0) -> float:
+def expected_pot_if_call(
+    pot: float, to_call: float, players_behind: int = 0, fold_equity: float = 0.0
+) -> float:
     """Pot attendu si on suit : notre mise + celles des joueurs qui parlent après nous."""
     return pot + to_call + players_behind * (1 - fold_equity) * to_call
 
 
-def ev_call(equity: float, pot: float, to_call: float, players_behind: int = 0,
-            fold_equity: float = 0.0) -> float:
+def ev_call(
+    equity: float, pot: float, to_call: float, players_behind: int = 0, fold_equity: float = 0.0
+) -> float:
     return equity * expected_pot_if_call(pot, to_call, players_behind, fold_equity) - to_call
 
 
@@ -60,16 +63,31 @@ def p_set_next(hand: list[str] | None, board: list[str] | None) -> float | None:
     return outs / unseen
 
 
-def ev_implied(p_hit: float, pot: float, to_call: float, effective_stack: float,
-               implied_fraction: float, players_behind: int = 0, fold_equity: float = 0.0) -> float:
-    gain = expected_pot_if_call(pot, to_call, players_behind, fold_equity) \
-        + implied_fraction * max(effective_stack - to_call, 0)
+def ev_implied(
+    p_hit: float,
+    pot: float,
+    to_call: float,
+    effective_stack: float,
+    implied_fraction: float,
+    players_behind: int = 0,
+    fold_equity: float = 0.0,
+) -> float:
+    gain = expected_pot_if_call(pot, to_call, players_behind, fold_equity) + implied_fraction * max(
+        effective_stack - to_call, 0
+    )
     return p_hit * gain - to_call
 
 
-def ev_raise(equity: float, pot: float, to_call: float, raise_size: float, fold_equity: float,
-             n_opponents: int = 1, players_behind: int = 0,
-             equity_curve: list[float] | None = None) -> float:
+def ev_raise(
+    equity: float,
+    pot: float,
+    to_call: float,
+    raise_size: float,
+    fold_equity: float,
+    n_opponents: int = 1,
+    players_behind: int = 0,
+    equity_curve: list[float] | None = None,
+) -> float:
     """EV d'une relance contre n adversaires qui se couchent chacun avec proba f.
 
     Un payeur ajoute raise_size − to_call s'il avait déjà mis to_call, raise_size
@@ -77,7 +95,7 @@ def ev_raise(equity: float, pot: float, to_call: float, raise_size: float, fold_
     """
     n, f = n_opponents, fold_equity
     per_caller = raise_size - to_call * (1 - players_behind / n)
-    ev = f ** n * pot
+    ev = f**n * pot
     for m in range(1, n + 1):
         p_m = comb(n, m) * (1 - f) ** m * f ** (n - m)
         eq_m = equity_curve[m - 1] if equity_curve and len(equity_curve) >= m else equity
@@ -90,12 +108,20 @@ def default_raise_size(pot: float, to_call: float) -> float:
     return to_call + (pot + to_call)
 
 
-def analyze(equity: float, pot: float, to_call: float,
-            raise_size: float | None = None, fold_equity: float = 0.3,
-            n_opponents: int = 1, players_behind: int = 0,
-            effective_stack: float | None = None, implied_fraction: float = 0.5,
-            hand: list[str] | None = None, board: list[str] | None = None,
-            equity_curve: list[float] | None = None) -> dict:
+def analyze(
+    equity: float,
+    pot: float,
+    to_call: float,
+    raise_size: float | None = None,
+    fold_equity: float = 0.3,
+    n_opponents: int = 1,
+    players_behind: int = 0,
+    effective_stack: float | None = None,
+    implied_fraction: float = 0.5,
+    hand: list[str] | None = None,
+    board: list[str] | None = None,
+    equity_curve: list[float] | None = None,
+) -> dict:
     if raise_size is None:
         raise_size = default_raise_size(pot, to_call)
     players_behind = max(0, min(players_behind, n_opponents))
@@ -104,18 +130,22 @@ def analyze(equity: float, pot: float, to_call: float,
     direct = ev_call(equity, pot, to_call, players_behind, fold_equity)
 
     p_set = p_set_next(hand, board) if effective_stack is not None and to_call > 0 else None
-    implied = (ev_implied(p_set, pot, to_call, effective_stack, implied_fraction, players_behind, fold_equity)
-               if p_set is not None else None)
+    implied = (
+        ev_implied(p_set, pot, to_call, effective_stack, implied_fraction, players_behind, fold_equity)
+        if p_set is not None and effective_stack is not None
+        else None
+    )
 
     evs = {
         "fold": 0.0,
         passive: max(direct, implied) if implied is not None else direct,
-        "raise": ev_raise(equity, pot, to_call, raise_size, fold_equity,
-                          n_opponents, players_behind, equity_curve),
+        "raise": ev_raise(
+            equity, pot, to_call, raise_size, fold_equity, n_opponents, players_behind, equity_curve
+        ),
     }
     # check gratuit : ne jamais recommander fold
     candidates = {k: v for k, v in evs.items() if not (k == "fold" and to_call == 0)}
-    reco = max(candidates, key=candidates.get)
+    reco = max(candidates, key=candidates.__getitem__)
 
     return {
         "pot_odds": pot_odds(pot, to_call),
@@ -124,7 +154,7 @@ def analyze(equity: float, pot: float, to_call: float,
         "ev_call_direct": direct,
         "ev_call_implied": implied,
         "p_set": p_set,
-        "p_all_fold": fold_equity ** n_opponents,
+        "p_all_fold": fold_equity**n_opponents,
         "raise_size": raise_size,
         "recommendation": reco,
     }

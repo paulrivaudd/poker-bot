@@ -17,14 +17,31 @@ def test_index(client):
 
 
 def test_analyze_ok(client):
-    r = client.post("/api/analyze", json={
-        "hand": ["As", "Kd"], "board": ["7h", "8c", "2s"],
-        "n_opponents": 1, "pot": 100, "to_call": 20, "n_sims": 1000,
-    })
+    r = client.post(
+        "/api/analyze",
+        json={
+            "hand": ["As", "Kd"],
+            "board": ["7h", "8c", "2s"],
+            "n_opponents": 1,
+            "pot": 100,
+            "to_call": 20,
+            "n_sims": 1000,
+        },
+    )
     assert r.status_code == 200
     data = r.get_json()
-    for key in ("equity", "equity_ci", "win", "tie", "lose", "pot_odds", "ev",
-                "raise_size", "recommendation", "hand_name"):
+    for key in (
+        "equity",
+        "equity_ci",
+        "win",
+        "tie",
+        "lose",
+        "pot_odds",
+        "ev",
+        "raise_size",
+        "recommendation",
+        "hand_name",
+    ):
         assert key in data
     assert data["hand_name"] == "Carte haute"
 
@@ -34,29 +51,39 @@ def test_preflop_no_hand_name(client):
     assert r.get_json()["hand_name"] is None
 
 
-@pytest.mark.parametrize("payload", [
-    None,
-    {"hand": ["As"]},
-    {"hand": ["As", "Xx"]},
-    {"hand": ["As", "As"]},
-    {"hand": ["As", "Kd"], "board": ["7h"]},
-    {"hand": ["As", "Kd"], "board": ["As", "8c", "2s"]},
-    {"hand": ["As", "Kd"], "n_opponents": 0},
-    {"hand": ["As", "Kd"], "pot": -5},
-    {"hand": ["As", "Kd"], "pot": "abc"},
-    {"hand": ["As", "Kd"], "fold_equity": 1.5},
-    {"hand": ["As", "Kd"], "to_call": 50, "raise_size": 40},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        None,
+        {"hand": ["As"]},
+        {"hand": ["As", "Xx"]},
+        {"hand": ["As", "As"]},
+        {"hand": ["As", "Kd"], "board": ["7h"]},
+        {"hand": ["As", "Kd"], "board": ["As", "8c", "2s"]},
+        {"hand": ["As", "Kd"], "n_opponents": 0},
+        {"hand": ["As", "Kd"], "pot": -5},
+        {"hand": ["As", "Kd"], "pot": "abc"},
+        {"hand": ["As", "Kd"], "fold_equity": 1.5},
+        {"hand": ["As", "Kd"], "to_call": 50, "raise_size": 40},
+    ],
+)
 def test_analyze_errors(client, payload):
     r = client.post("/api/analyze", json=payload)
     assert r.status_code == 400 and "error" in r.get_json()
 
 
 def test_custom_raise(client):
-    r = client.post("/api/analyze", json={
-        "hand": ["As", "Ah"], "pot": 100, "to_call": 20, "raise_size": 60,
-        "fold_equity": 0.2, "n_sims": 500,
-    }).get_json()
+    r = client.post(
+        "/api/analyze",
+        json={
+            "hand": ["As", "Ah"],
+            "pot": 100,
+            "to_call": 20,
+            "raise_size": 60,
+            "fold_equity": 0.2,
+            "n_sims": 500,
+        },
+    ).get_json()
     assert r["raise_size"] == 60 and "raise" in r["ev"]
 
 
@@ -108,9 +135,20 @@ def test_game_erreurs(client):
 
 
 def test_analyze_cotes_implicites_et_multiway(client):
-    r = client.post("/api/analyze", json={
-        "hand": ["5c", "5d"], "board": [], "n_opponents": 3, "pot": 30, "to_call": 20,
-        "n_sims": 2000, "players_behind": 2, "effective_stack": 1500, "fold_equity": 0.3})
+    r = client.post(
+        "/api/analyze",
+        json={
+            "hand": ["5c", "5d"],
+            "board": [],
+            "n_opponents": 3,
+            "pot": 30,
+            "to_call": 20,
+            "n_sims": 2000,
+            "players_behind": 2,
+            "effective_stack": 1500,
+            "fold_equity": 0.3,
+        },
+    )
     d = r.get_json()
     assert r.status_code == 200
     assert abs(d["p_set"] - 0.1176) < 1e-3 and d["ev_call_implied"] is not None
@@ -132,8 +170,10 @@ def test_variants(client):
 
 
 def test_analyze_draw(client):
-    r = client.post("/api/analyze", json={
-        "variant": "draw", "hand": HAND5, "n_opponents": 1, "pot": 100, "to_call": 20, "n_sims": 1500})
+    r = client.post(
+        "/api/analyze",
+        json={"variant": "draw", "hand": HAND5, "n_opponents": 1, "pot": 100, "to_call": 20, "n_sims": 1500},
+    )
     assert r.status_code == 200
     d = r.get_json()
     assert d["variant"] == "draw" and d["hand_name"] == "Paire"
@@ -142,39 +182,52 @@ def test_analyze_draw(client):
     assert {"As", "Ad"} <= set(t["kept"]) and len(t["discard"]) >= 2
     assert t["gain"] > 0 and t["equity_before"] < d["equity"]
     assert len(t["options"]) == 5 and t["options"][0]["equity"] == d["equity"]
-    assert d["p_set"] is None                  # pas de cotes implicites dans cette variante
+    assert d["p_set"] is None  # pas de cotes implicites dans cette variante
 
 
 def test_analyze_draw_main_figee(client):
-    d = client.post("/api/analyze", json={
-        "variant": "draw", "hand": ["As", "Ad", "Ah", "Kc", "Kd"], "can_draw": False,
-        "dead": ["2c", "3c"], "n_sims": 300}).get_json()
+    d = client.post(
+        "/api/analyze",
+        json={
+            "variant": "draw",
+            "hand": ["As", "Ad", "Ah", "Kc", "Kd"],
+            "can_draw": False,
+            "dead": ["2c", "3c"],
+            "n_sims": 300,
+        },
+    ).get_json()
     assert d["draw"] is None and d["hand_name"] == "Full" and d["equity"] > 0.9
 
 
 def test_analyze_draw_servi(client):
-    d = client.post("/api/analyze", json={
-        "variant": "draw", "hand": ["As", "Ad", "Ah", "Ac", "Ks"], "n_sims": 300}).get_json()
-    assert d["draw"]["discard"] in ([], [4])   # carre : on ne casse rien
+    d = client.post(
+        "/api/analyze", json={"variant": "draw", "hand": ["As", "Ad", "Ah", "Ac", "Ks"], "n_sims": 300}
+    ).get_json()
+    assert d["draw"]["discard"] in ([], [4])  # carre : on ne casse rien
     assert d["equity"] > 0.95 and d["recommendation"] != "fold"
 
 
-@pytest.mark.parametrize("payload", [
-    {"variant": "draw", "hand": ["As", "Kd"]},                        # 2 cartes au lieu de 5
-    {"variant": "draw", "hand": HAND5, "board": ["2h", "3c", "4s"]},  # pas de board
-    {"variant": "draw", "hand": HAND5, "dead": ["As"]},               # doublon avec la main
-    {"variant": "draw", "hand": HAND5, "n_opponents": 7},             # 6 adversaires au maximum
-    {"variant": "swap", "hand": HAND5},                               # ancienne variante
-    {"hand": HAND5},                                                  # 5 cartes mais variante holdem
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"variant": "draw", "hand": ["As", "Kd"]},  # 2 cartes au lieu de 5
+        {"variant": "draw", "hand": HAND5, "board": ["2h", "3c", "4s"]},  # pas de board
+        {"variant": "draw", "hand": HAND5, "dead": ["As"]},  # doublon avec la main
+        {"variant": "draw", "hand": HAND5, "n_opponents": 7},  # 6 adversaires au maximum
+        {"variant": "swap", "hand": HAND5},  # ancienne variante
+        {"hand": HAND5},  # 5 cartes mais variante holdem
+    ],
+)
 def test_analyze_draw_errors(client, payload):
     r = client.post("/api/analyze", json=payload)
     assert r.status_code == 400 and "error" in r.get_json()
 
 
 def test_game_draw_new(client):
-    r = client.post("/api/game/new", json={
-        "variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}], "stack": 500})
+    r = client.post(
+        "/api/game/new",
+        json={"variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}], "stack": 500},
+    )
     assert r.status_code == 200
     d = r.get_json()
     assert d["variant"] == "draw" and d["n_hole"] == 5 and d["max_draw"] == 5
@@ -184,15 +237,17 @@ def test_game_draw_new(client):
 
 
 def test_game_draw_huit_joueurs_refuse(client):
-    r = client.post("/api/game/new", json={
-        "variant": "draw", "players": [{"name": f"P{i}"} for i in range(8)]})
+    r = client.post(
+        "/api/game/new", json={"variant": "draw", "players": [{"name": f"P{i}"} for i in range(8)]}
+    )
     assert r.status_code == 400
 
 
 def test_game_draw_main_complete_contre_bot(client):
-    gid = client.post("/api/game/new", json={
-        "variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}],
-        "stack": 500}).get_json()["id"]
+    gid = client.post(
+        "/api/game/new",
+        json={"variant": "draw", "players": [{"name": "Moi"}, {"name": "Bot", "bot": True}], "stack": 500},
+    ).get_json()["id"]
     phases = set()
     for _ in range(120):
         d = client.get(f"/api/game/{gid}").get_json()
@@ -210,36 +265,43 @@ def test_game_draw_main_complete_contre_bot(client):
     d = client.get(f"/api/game/{gid}").get_json()
     assert d["hand_over"] and sum(p["stack"] for p in d["players"]) == 1000
     assert d["board"] == []
-    assert ("draw", "draw") in phases     # on est bien passe par le tirage
+    assert ("draw", "draw") in phases  # on est bien passe par le tirage
 
 
 def test_game_draw_tirage_illegal(client):
-    gid = client.post("/api/game/new", json={
-        "variant": "draw", "players": [{"name": "A"}, {"name": "B"}], "stack": 500}).get_json()["id"]
+    gid = client.post(
+        "/api/game/new", json={"variant": "draw", "players": [{"name": "A"}, {"name": "B"}], "stack": 500}
+    ).get_json()["id"]
     r = client.post(f"/api/game/{gid}/action", json={"action": "draw", "discard": [0]})
-    assert r.status_code == 400   # on est en phase d'encheres, pas de tirage
+    assert r.status_code == 400  # on est en phase d'encheres, pas de tirage
 
 
 # ---------- mode JEU : cas d'erreur de chaque route ----------
 BOTS = [{"name": "B1", "bot": True}, {"name": "B2", "bot": True}]
 
 
-@pytest.mark.parametrize("method, path", [
-    ("post", "/api/game/inconnu/action"),
-    ("post", "/api/game/inconnu/bot"),
-    ("post", "/api/game/inconnu/next"),
-])
+@pytest.mark.parametrize(
+    "method, path",
+    [
+        ("post", "/api/game/inconnu/action"),
+        ("post", "/api/game/inconnu/bot"),
+        ("post", "/api/game/inconnu/next"),
+    ],
+)
 def test_game_partie_introuvable(client, method, path):
     r = getattr(client, method)(path, json={"action": "check"})
     assert r.status_code == 404 and "error" in r.get_json()
 
 
-@pytest.mark.parametrize("payload", [
-    {"players": DUO_API, "variant": "omaha"},
-    {"players": DUO_API, "stack": "abc"},
-    {"players": DUO_API, "small_blind": 50, "big_blind": 10},
-    {"players": DUO_API, "stack": 10, "big_blind": 10},
-])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"players": DUO_API, "variant": "omaha"},
+        {"players": DUO_API, "stack": "abc"},
+        {"players": DUO_API, "small_blind": 50, "big_blind": 10},
+        {"players": DUO_API, "stack": 10, "big_blind": 10},
+    ],
+)
 def test_game_new_parametres_invalides(client, payload):
     r = client.post("/api/game/new", json=payload)
     assert r.status_code == 400 and "error" in r.get_json()
@@ -263,8 +325,9 @@ def test_game_actions_apres_la_fin_de_la_main(client):
 
 def test_game_partie_finie_pas_de_main_suivante(client):
     # tapis minuscule : un des deux bots finit forcément ruiné
-    gid = client.post("/api/game/new", json={"players": BOTS, "stack": 3, "small_blind": 1,
-                                             "big_blind": 2}).get_json()["id"]
+    gid = client.post(
+        "/api/game/new", json={"players": BOTS, "stack": 3, "small_blind": 1, "big_blind": 2}
+    ).get_json()["id"]
     for _ in range(500):
         d = client.get(f"/api/game/{gid}").get_json()
         if d["game_over"]:
@@ -279,6 +342,7 @@ def test_game_partie_finie_pas_de_main_suivante(client):
 
 def test_game_plus_ancienne_partie_oubliee(client, monkeypatch):
     from api import game_routes
+
     monkeypatch.setattr(game_routes, "MAX_GAMES", 2)
     monkeypatch.setattr(game_routes, "GAMES", {})
     ids = [_new(client).get_json()["id"] for _ in range(3)]
@@ -290,6 +354,7 @@ def test_mock_variants_a_jour(client):
     """Le mock du front doit être exactement la réponse de /api/variants (pas de copie qui diverge)."""
     import json
     import os
+
     path = os.path.join(os.path.dirname(__file__), "..", "..", "frontend", "mock", "variants.json")
     with open(path, encoding="utf-8") as f:
         assert json.load(f) == client.get("/api/variants").get_json()

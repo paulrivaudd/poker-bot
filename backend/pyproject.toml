@@ -1,0 +1,81 @@
+[project]
+name = "poker-bot"
+version = "0.1.0"
+description = "Aide à la décision au Texas Hold'em No-Limit (API Flask)"
+readme = "../README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "flask>=3.0",
+    "flask-cors>=4.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.0",
+    "pytest-cov>=5.0",
+    "mypy>=1.11",
+    "ruff>=0.6",
+    "ty>=0.0.1a1",
+]
+
+[tool.uv]
+# application (modules à plat dans backend/), pas un paquet installable
+package = false
+
+# ---------------------------------------------------------------- pytest
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = "-ra"
+
+[tool.coverage.run]
+source = ["api", "decision", "engine", "game"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+
+# ---------------------------------------------------------------- ruff
+[tool.ruff]
+target-version = "py312"
+line-length = 110
+extend-exclude = [".venv"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",  # pycodestyle
+    "F",       # pyflakes
+    "I",       # tri des imports
+    "B",       # bugbear
+    "UP",      # pyupgrade
+    "SIM",     # simplifications
+    "N",       # conventions de nommage
+    "RUF",     # règles propres à ruff
+]
+ignore = [
+    "RUF001", "RUF002", "RUF003",  # caractères ambigus (accents, ×, ♠…) dans chaînes/commentaires
+    "N818",  # on garde le nom IllegalAction (utilisé par l'API et les tests)
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["api", "decision", "engine", "game"]
+
+[tool.ruff.format]
+quote-style = "double"
+
+# ---------------------------------------------------------------- mypy
+[tool.mypy]
+python_version = "3.12"
+files = ["."]
+exclude = ["^\\.venv/"]
+check_untyped_defs = true
+disallow_incomplete_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+no_implicit_optional = true
+strict_equality = true
+
+[[tool.mypy.overrides]]
+module = ["flask_cors"]
+ignore_missing_imports = true

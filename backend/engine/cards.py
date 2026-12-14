@@ -1,10 +1,11 @@
 """Représentation des cartes (pôle A)."""
+
 RANKS = "23456789TJQKA"
 SUITS = "shdc"
 FULL_DECK = [r + s for r in RANKS for s in SUITS]
 
 
-def is_valid_card(card) -> bool:
+def is_valid_card(card: object) -> bool:
     return isinstance(card, str) and len(card) == 2 and card[0] in RANKS and card[1] in SUITS
 
 

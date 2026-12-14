@@ -37,4 +37,4 @@ def test_confidence_interval_shrinks():
     small = equity(["As", "Kd"], [], 1, 1000, seed=6)["share_ci"]
     big = equity(["As", "Kd"], [], 1, 16000, seed=6)["share_ci"]
     assert 0 < big < small
-    assert abs(big / small - 0.25) < 0.05   # en 1/sqrt(n)
+    assert abs(big / small - 0.25) < 0.05  # en 1/sqrt(n)

@@ -3,6 +3,7 @@
 Les parties sont gardées dans `GAMES`, en mémoire du processus serveur : simple, mais cela
 suppose un seul processus (pas de répartition de charge) et tout est perdu au redémarrage.
 """
+
 import uuid
 
 from flask import Blueprint, jsonify, request
@@ -70,8 +71,9 @@ def action(gid):
         return _err("C'est au tour d'un ordinateur")
     try:
         amount = data.get("amount")
-        g.act(str(data.get("action")), int(amount) if amount is not None else None,
-              discard=data.get("discard"))
+        g.act(
+            str(data.get("action")), int(amount) if amount is not None else None, discard=data.get("discard")
+        )
     except (IllegalAction, ValueError, TypeError) as e:
         return _err(str(e))
     return _view(gid, g)

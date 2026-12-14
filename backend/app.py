@@ -1,4 +1,5 @@
 """Point d'entrée Flask (pôle C). Sert l'API et le front-end."""
+
 import os
 
 from flask import Flask, send_from_directory

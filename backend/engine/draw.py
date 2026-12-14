@@ -24,15 +24,17 @@ Modèle (une simulation) :
 Hypothèses : on ne tient pas compte de ce que les mises ou le nombre de cartes
 tirées par les adversaires révèlent de leur main.
 """
+
 import math
 import random
+from collections.abc import Sequence
 from itertools import combinations
 
 from engine.cards import parse, remaining_deck
 from engine.evaluator import STRAIGHT, evaluate_parsed, hand_name
 
 MAX_DRAW = 5
-_CAT = 16 ** 5
+_CAT = 16**5
 
 
 def discard_options(max_draw: int = MAX_DRAW, n: int = 5) -> list[tuple[int, ...]]:
@@ -63,9 +65,9 @@ def opponent_keep(cards: list[tuple[int, int]]) -> list[int]:
     for idx in by_suit.values():
         if len(idx) == 4:
             return idx
-    ranks = sorted(range(5), key=lambda i: cards[i][0])   # 5 rangs distincts ici
+    ranks = sorted(range(5), key=lambda i: cards[i][0])  # 5 rangs distincts ici
     for lo in (0, 1):
-        window = ranks[lo:lo + 4]
+        window = ranks[lo : lo + 4]
         if cards[window[3]][0] - cards[window[0]][0] == 3:
             return window
     return [ranks[-1]]
@@ -79,17 +81,23 @@ class _Stock:
 
     def take(self, k):
         if self.pos + k > len(self.cards):
-            rest = self.cards[self.pos:]
+            rest = self.cards[self.pos :]
             self.rng.shuffle(self.muck)
             self.cards, self.pos, self.muck = rest + self.muck, 0, []
-        out = self.cards[self.pos:self.pos + k]
+        out = self.cards[self.pos : self.pos + k]
         self.pos += k
         return out
 
 
-def draw_equity(hand: list[str], n_opponents: int, n_sims: int = 2000,
-                can_draw: bool = True, dead: list[str] = (), max_draw: int = MAX_DRAW,
-                seed: int | None = None) -> dict:
+def draw_equity(
+    hand: list[str],
+    n_opponents: int,
+    n_sims: int = 2000,
+    can_draw: bool = True,
+    dead: Sequence[str] = (),
+    max_draw: int = MAX_DRAW,
+    seed: int | None = None,
+) -> dict:
     """Équité de chaque écart possible et meilleur écart.
 
     `can_draw=False` : la main est figée (tirage passé), seule l'option « garder » est évaluée.
@@ -114,9 +122,9 @@ def draw_equity(hand: list[str], n_opponents: int, n_sims: int = 2000,
     kept = [[hero[i] for i in range(5) if i not in o] for o in options]
     n_opt, n = len(options), n_opponents
 
-    totals = [[0.0] * n for _ in range(n_opt)]   # part du pot contre m adversaires
+    totals = [[0.0] * n for _ in range(n_opt)]  # part du pot contre m adversaires
     wins, ties, sq = [0] * n_opt, [0] * n_opt, [0.0] * n_opt
-    best = [0] * n                               # meilleure main parmi les m+1 premiers adversaires
+    best = [0] * n  # meilleure main parmi les m+1 premiers adversaires
     n_best = [0] * n
 
     for _ in range(n_sims):
@@ -125,7 +133,7 @@ def draw_equity(hand: list[str], n_opponents: int, n_sims: int = 2000,
         stock = _Stock(deck, reserve + 5 * n, rng)
         b, nb = -1, 0
         for i in range(n):
-            opp = deck[reserve + 5 * i: reserve + 5 * i + 5]
+            opp = deck[reserve + 5 * i : reserve + 5 * i + 5]
             keep = opponent_keep(opp)
             if len(keep) < 5:
                 stock.muck += [c for j, c in enumerate(opp) if j not in keep]
@@ -146,7 +154,7 @@ def draw_equity(hand: list[str], n_opponents: int, n_sims: int = 2000,
                     t[m] += 1
                 elif s == best[m]:
                     t[m] += 1 / (n_best[m] + 1)
-                else:      # battu par l'un des m+1 premiers : battu aussi au-delà
+                else:  # battu par l'un des m+1 premiers : battu aussi au-delà
                     break
             if s > best[n - 1]:
                 wins[j] += 1
@@ -174,12 +182,20 @@ def draw_equity(hand: list[str], n_opponents: int, n_sims: int = 2000,
         "equity_before": share[0],
         "gain": mean - share[0],
         "hand_name": hand_name(list(hand)),
-        "options": [{"discard": list(options[j]), "discarded": [hand[i] for i in options[j]],
-                     "equity": share[j]} for j in ranked],
+        "options": [
+            {"discard": list(options[j]), "discarded": [hand[i] for i in options[j]], "equity": share[j]}
+            for j in ranked
+        ],
     }
 
 
-def best_draw(hand: list[str], n_opponents: int = 1, n_sims: int = 600,
-              max_draw: int = MAX_DRAW, dead: list[str] = (), seed: int | None = None) -> list[int]:
+def best_draw(
+    hand: list[str],
+    n_opponents: int = 1,
+    n_sims: int = 600,
+    max_draw: int = MAX_DRAW,
+    dead: Sequence[str] = (),
+    seed: int | None = None,
+) -> list[int]:
     """Indices des cartes à jeter (raccourci pour les bots)."""
     return draw_equity(hand, n_opponents, n_sims, True, dead, max_draw, seed)["discard"]

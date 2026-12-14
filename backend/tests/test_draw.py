@@ -1,4 +1,5 @@
 """Variante « Poker 5 cartes » : stratégie des adversaires simulés et conseil de tirage."""
+
 import pytest
 
 from engine import discard_options, draw_equity, opponent_keep
@@ -13,19 +14,22 @@ def keep(cards):
 
 def test_nombre_d_ecarts_possibles():
     opts = discard_options()
-    assert len(opts) == 32 and opts[0] == ()          # 2^5 ; « servi » toujours en premier
+    assert len(opts) == 32 and opts[0] == ()  # 2^5 ; « servi » toujours en premier
     assert len(discard_options(3)) == 1 + 5 + 10 + 10
 
 
-@pytest.mark.parametrize("main, gardees", [
-    (["9s", "Ts", "Js", "Qd", "Kc"], ["9s", "Js", "Kc", "Qd", "Ts"]),   # quinte : servi
-    (["Ks", "Kd", "7h", "7c", "2d"], ["7c", "7h", "Kd", "Ks"]),         # double paire
-    (["5s", "5d", "5h", "Ac", "2d"], ["5d", "5h", "5s"]),               # brelan
-    (["Qs", "Qd", "7h", "4c", "2d"], ["Qd", "Qs"]),                     # paire
-    (["As", "9s", "6s", "2s", "Kd"], ["2s", "6s", "9s", "As"]),         # 4 a la couleur
-    (["5s", "6d", "7h", "8c", "Kd"], ["5s", "6d", "7h", "8c"]),         # 4 consecutives
-    (["2s", "5d", "7h", "9c", "Kd"], ["Kd"]),                           # rien : la plus haute
-])
+@pytest.mark.parametrize(
+    "main, gardees",
+    [
+        (["9s", "Ts", "Js", "Qd", "Kc"], ["9s", "Js", "Kc", "Qd", "Ts"]),  # quinte : servi
+        (["Ks", "Kd", "7h", "7c", "2d"], ["7c", "7h", "Kd", "Ks"]),  # double paire
+        (["5s", "5d", "5h", "Ac", "2d"], ["5d", "5h", "5s"]),  # brelan
+        (["Qs", "Qd", "7h", "4c", "2d"], ["Qd", "Qs"]),  # paire
+        (["As", "9s", "6s", "2s", "Kd"], ["2s", "6s", "9s", "As"]),  # 4 a la couleur
+        (["5s", "6d", "7h", "8c", "Kd"], ["5s", "6d", "7h", "8c"]),  # 4 consecutives
+        (["2s", "5d", "7h", "9c", "Kd"], ["Kd"]),  # rien : la plus haute
+    ],
+)
 def test_strategie_des_adversaires(main, gardees):
     assert keep(main) == sorted(gardees)
 
@@ -66,8 +70,7 @@ def test_probabilites_coherentes_et_courbe_decroissante():
 
 def test_cartes_mortes_sortent_du_paquet():
     # Les 3 autres as sont morts : impossible de toucher un brelan d'as
-    d = draw_equity(["As", "Kd", "7h", "5c", "2d"], 1, 800, can_draw=True,
-                    dead=["Ad", "Ah", "Ac"], seed=6)
+    d = draw_equity(["As", "Kd", "7h", "5c", "2d"], 1, 800, can_draw=True, dead=["Ad", "Ah", "Ac"], seed=6)
     assert "As" not in d["kept"] or len(d["kept"]) <= 2
 
 

@@ -1,6 +1,10 @@
 """Validation des entrées de l'API (pôle C)."""
+
+from collections.abc import Sequence
+
 from engine.cards import is_valid_card
-from engine.variants import Variant, get as get_variant
+from engine.variants import Variant
+from engine.variants import get as get_variant
 
 
 class ValidationError(ValueError):
@@ -16,11 +20,11 @@ def _variant(data: dict) -> Variant:
         raise ValidationError(f"Variante inconnue : {key!r}") from None
 
 
-def _enumerate(sizes) -> str:
+def _enumerate(sizes: Sequence[int]) -> str:
     return ", ".join(str(s) for s in sizes[:-1]) + f" ou {sizes[-1]}"
 
 
-def parse_analyze_request(data) -> dict:
+def parse_analyze_request(data: object) -> dict:
     if not isinstance(data, dict):
         raise ValidationError("Corps JSON attendu")
 
@@ -59,7 +63,7 @@ def parse_analyze_request(data) -> dict:
         effective_stack = None if effective_stack in (None, "") else float(effective_stack)
         implied_fraction = float(data.get("implied_fraction", 0.5))
     except (TypeError, ValueError):
-        raise ValidationError("Paramètres numériques invalides")
+        raise ValidationError("Paramètres numériques invalides") from None
     # Poker 5 cartes : `False` = le tirage est passé, la main est figée
     can_draw = bool(data.get("can_draw", True))
 
@@ -81,17 +85,28 @@ def parse_analyze_request(data) -> dict:
     if not 0 <= implied_fraction <= 1:
         raise ValidationError("implied_fraction doit être entre 0 et 1")
 
-    return {"variant": v.key, "hand": hand, "board": board, "n_opponents": n_opponents,
-            "can_draw": can_draw, "dead": dead, "pot": pot, "to_call": to_call, "n_sims": n_sims,
-            "raise_size": raise_size, "fold_equity": fold_equity,
-            "players_behind": players_behind, "effective_stack": effective_stack,
-            "implied_fraction": implied_fraction}
+    return {
+        "variant": v.key,
+        "hand": hand,
+        "board": board,
+        "n_opponents": n_opponents,
+        "can_draw": can_draw,
+        "dead": dead,
+        "pot": pot,
+        "to_call": to_call,
+        "n_sims": n_sims,
+        "raise_size": raise_size,
+        "fold_equity": fold_equity,
+        "players_behind": players_behind,
+        "effective_stack": effective_stack,
+        "implied_fraction": implied_fraction,
+    }
 
 
 MAX_NAME = 16
 
 
-def parse_new_game_request(data) -> dict:
+def parse_new_game_request(data: object) -> dict:
     """Paramètres de POST /api/game/new : variante, sièges, tapis et blindes."""
     if not isinstance(data, dict):
         raise ValidationError("Corps JSON attendu")
@@ -102,15 +117,17 @@ def parse_new_game_request(data) -> dict:
         raise ValidationError(f"Il faut entre 2 et {v.max_players} joueurs pour « {v.name} »")
     if not all(isinstance(p, dict) for p in players):
         raise ValidationError("Chaque joueur doit être un objet {name, bot}")
-    seats = [(str(p.get("name") or f"Joueur {i + 1}")[:MAX_NAME], bool(p.get("bot")))
-             for i, p in enumerate(players)]
+    seats = [
+        (str(p.get("name") or f"Joueur {i + 1}")[:MAX_NAME], bool(p.get("bot")))
+        for i, p in enumerate(players)
+    ]
 
     try:
         stack = int(data.get("stack", 1000))
         sb = int(data.get("small_blind", 5))
         bb = int(data.get("big_blind", 2 * sb))
     except (TypeError, ValueError):
-        raise ValidationError("Paramètres numériques invalides")
+        raise ValidationError("Paramètres numériques invalides") from None
     if not (stack > 0 and 0 < sb <= bb < stack):
         raise ValidationError("Il faut 0 < petite blinde ≤ grosse blinde < tapis")
 

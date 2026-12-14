@@ -10,8 +10,10 @@ Trois paramètres gardent ce module général (valeurs par défaut = Hold'em) :
 - `dead`        : cartes connues qui ne comptent dans la main de personne et sont
                   simplement retirées du paquet.
 """
+
 import math
 import random
+from collections.abc import Sequence
 
 from engine.cards import parse, remaining_deck
 from engine.evaluator import evaluate_parsed
@@ -31,17 +33,23 @@ def _setup(hand, board, dead, n_opponents, n_hole, final_board):
     return hero, known_board, deck, n_board, n_draw
 
 
-def equity(hand: list[str], board: list[str], n_opponents: int,
-           n_sims: int = 10000, seed: int | None = None,
-           n_hole: int = 2, final_board: int = 5, dead: list[str] = ()) -> dict:
+def equity(
+    hand: list[str],
+    board: list[str],
+    n_opponents: int,
+    n_sims: int = 10000,
+    seed: int | None = None,
+    n_hole: int = 2,
+    final_board: int = 5,
+    dead: Sequence[str] = (),
+) -> dict:
     """Probabilités win / tie / lose du héros contre n adversaires à mains aléatoires.
 
     `share` = part moyenne du pot gagnée (gère les partages à plusieurs).
     `share_ci` = demi-largeur de l'intervalle de confiance à 95 % sur `share`.
     """
     rng = random.Random(seed)
-    hero, known_board, deck, n_board, n_draw = _setup(
-        hand, board, dead, n_opponents, n_hole, final_board)
+    hero, known_board, deck, n_board, n_draw = _setup(hand, board, dead, n_opponents, n_hole, final_board)
 
     win = tie = 0
     share = 0.0
@@ -55,7 +63,7 @@ def equity(hand: list[str], board: list[str], n_opponents: int,
         n_best = 0
         for i in range(n_opponents):
             j = n_board + n_hole * i
-            s = evaluate_parsed(drawn[j:j + n_hole] + full_board)
+            s = evaluate_parsed(drawn[j : j + n_hole] + full_board)
             if s > best_opp:
                 best_opp, n_best = s, 1
             elif s == best_opp:
@@ -82,9 +90,16 @@ def equity(hand: list[str], board: list[str], n_opponents: int,
     }
 
 
-def equity_curve(hand: list[str], board: list[str], n_opponents: int,
-                 n_sims: int = 5000, seed: int | None = None,
-                 n_hole: int = 2, final_board: int = 5, dead: list[str] = ()) -> list[float]:
+def equity_curve(
+    hand: list[str],
+    board: list[str],
+    n_opponents: int,
+    n_sims: int = 5000,
+    seed: int | None = None,
+    n_hole: int = 2,
+    final_board: int = 5,
+    dead: Sequence[str] = (),
+) -> list[float]:
     """Équité (part du pot) contre m adversaires, pour m = 1..n, en une seule passe.
 
     À chaque tirage on compare le héros aux m premiers adversaires tirés :
@@ -92,8 +107,7 @@ def equity_curve(hand: list[str], board: list[str], n_opponents: int,
     Renvoie une liste `curve` avec curve[m - 1] = équité contre m adversaires.
     """
     rng = random.Random(seed)
-    hero, known_board, deck, n_board, n_draw = _setup(
-        hand, board, dead, n_opponents, n_hole, final_board)
+    hero, known_board, deck, n_board, n_draw = _setup(hand, board, dead, n_opponents, n_hole, final_board)
     totals = [0.0] * n_opponents
 
     for _ in range(n_sims):
@@ -103,7 +117,7 @@ def equity_curve(hand: list[str], board: list[str], n_opponents: int,
         best, n_best = -1, 0
         for i in range(n_opponents):
             j = n_board + n_hole * i
-            s = evaluate_parsed(drawn[j:j + n_hole] + full_board)
+            s = evaluate_parsed(drawn[j : j + n_hole] + full_board)
             if s > best:
                 best, n_best = s, 1
             elif s == best:

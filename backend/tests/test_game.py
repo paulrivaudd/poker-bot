@@ -45,9 +45,11 @@ def test_relance_minimum():
 
 def test_partie_complete_jusqu_au_showdown():
     g = heads_up()
-    g.act("call"); g.act("check")
+    g.act("call")
+    g.act("check")
     for _ in range(3):
-        g.act("check"); g.act("check")
+        g.act("check")
+        g.act("check")
     assert g.hand_over and len(g.board) == 5
     assert all(r["hand_name"] for r in g.results)
     assert sum(p.stack for p in g.players) == 2000
@@ -62,13 +64,13 @@ def test_pots_annexes():
     g.players[1].hole = ["Ks", "Kh"]
     g.players[2].hole = ["2c", "7d"]
     g.deck = ["3d", "8c", "9h", "Jd", "4c", "Qs", "5h", "6s"]  # pop() par la fin
-    g.act("allin")            # A : 50
-    g.act("allin")            # B : 200
-    g.act("call")             # C : suit 200
+    g.act("allin")  # A : 50
+    g.act("allin")  # B : 200
+    g.act("call")  # C : suit 200
     assert g.hand_over
     stacks = [p.stack for p in g.players]
-    assert stacks[0] == 150                 # pot principal 3 x 50
-    assert stacks[1] == 300                 # pot annexe 2 x 150
+    assert stacks[0] == 150  # pot principal 3 x 50
+    assert stacks[1] == 300  # pot annexe 2 x 150
     assert stacks[2] == 0
     assert sum(stacks) == 450
 
@@ -81,8 +83,10 @@ def test_partage_jeton_impair():
     g.players[0].hole, g.players[1].hole, g.players[2].hole = ["2c", "3d"], ["2d", "3c"], ["4h", "5s"]
     g.deck = ["7h", "Ac", "8h", "Kd", "9h", "Qh", "Jh", "Tc"]
     while not g.hand_over:
-        p = g.players[g.current]
-        g.act("fold" if p.name == "C" and g.legal()["fold"] else ("call" if g.legal()["call"] else "check"))
+        p = g.players[g._current()]
+        legal = g.legal()
+        assert legal is not None
+        g.act("fold" if p.name == "C" and legal["fold"] else ("call" if legal["call"] else "check"))
     assert sum(p.stack for p in g.players) == 3000
 
 
@@ -137,11 +141,11 @@ def test_draw_rues_et_phases_dans_l_ordre():
     vus = []
     while not g.hand_over:
         vus.append((g.street, g.phase))
-        L = g.legal()
-        if L["phase"] == "draw":
-            g.act("draw", discard=[])   # tout le monde est servi
+        legal = g.legal()
+        if legal["phase"] == "draw":
+            g.act("draw", discard=[])  # tout le monde est servi
         else:
-            g.act("check" if L["check"] else "call")
+            g.act("check" if legal["check"] else "call")
     ordre = [x for i, x in enumerate(vus) if i == 0 or vus[i - 1] != x]
     assert ordre == [("deal", "bet"), ("draw", "draw"), ("draw", "bet")]
     assert g.street == "showdown"
@@ -154,10 +158,10 @@ def test_draw_remplace_les_cartes_jetees_par_la_pioche():
     avant = list(p.hole)
     sommet = g.deck[-3:]
     g.act("draw", discard=[0, 2, 4])
-    assert p.hole[1] == avant[1] and p.hole[3] == avant[3]          # cartes gardees
-    assert sorted([p.hole[0], p.hole[2], p.hole[4]]) == sorted(sommet)   # tirees de la pioche
+    assert p.hole[1] == avant[1] and p.hole[3] == avant[3]  # cartes gardees
+    assert sorted([p.hole[0], p.hole[2], p.hole[4]]) == sorted(sommet)  # tirees de la pioche
     assert p.drew == 3 and sorted(p.discards) == sorted([avant[0], avant[2], avant[4]])
-    assert len(set(all_cards(g))) == len(all_cards(g)) == 52       # rien de cree ni de perdu
+    assert len(set(all_cards(g))) == len(all_cards(g)) == 52  # rien de cree ni de perdu
     assert g.board == []
 
 
@@ -175,11 +179,11 @@ def test_draw_pioche_vide_on_remelange_les_cartes_jetees():
     g.start_hand()
     to_draw(g)
     jetees = []
-    while g.phase == "draw":                       # 7 joueurs x 5 cartes > 17 cartes en pioche
-        p = g.players[g.current]
+    while g.phase == "draw":  # 7 joueurs x 5 cartes > 17 cartes en pioche
+        p = g.players[g._current()]
         jete = list(p.hole)
         g.act("draw", discard=[0, 1, 2, 3, 4])
-        assert not set(jete) & set(p.hole)         # on ne recupere jamais ses propres cartes
+        assert not set(jete) & set(p.hole)  # on ne recupere jamais ses propres cartes
         jetees.append(jete)
         cartes = all_cards(g)
         assert len(cartes) == len(set(cartes)) == 52
@@ -192,7 +196,7 @@ def test_draw_tirages_illegaux():
     for d in ([0, 1, 2, 3, 4, 5], [9], ["x"]):
         with pytest.raises(IllegalAction):
             g.act("draw", discard=d)
-    with pytest.raises(IllegalAction):               # on ne mise pas pendant un tirage
+    with pytest.raises(IllegalAction):  # on ne mise pas pendant un tirage
         g.act("raise", 100)
 
 
@@ -207,11 +211,11 @@ def test_draw_main_complete_jusqu_au_showdown():
     g = draw_table()
     steps = 0
     while not g.hand_over:
-        L = g.legal()
-        if L["phase"] == "draw":
+        legal = g.legal()
+        if legal["phase"] == "draw":
             g.act("draw", discard=[0, 1])
         else:
-            g.act("check" if L["check"] else "call")
+            g.act("check" if legal["check"] else "call")
         steps += 1
         assert steps < 200
     assert g.street == "showdown" and all(r["hand_name"] for r in g.results)
@@ -226,13 +230,14 @@ def test_draw_joueurs_a_tapis_tirent_quand_meme():
     g.start_hand()
     g.act("allin")
     g.act("call")
-    assert not g.hand_over and g.phase == "draw"   # plus de mise possible, mais on tire
+    assert not g.hand_over and g.phase == "draw"  # plus de mise possible, mais on tire
     n = 0
     while not g.hand_over:
-        assert g.legal()["phase"] == "draw"
+        legal = g.legal()
+        assert legal is not None and legal["phase"] == "draw"
         g.act("stand")
         n += 1
-    assert n == 2                                   # 2 joueurs x 1 tirage
+    assert n == 2  # 2 joueurs x 1 tirage
     assert sum(p.stack for p in g.players) == 40
 
 
@@ -254,8 +259,7 @@ def test_draw_limite_a_sept_joueurs():
 def test_draw_bots_conservent_les_jetons():
     rng = random.Random(0)
     for seed in range(8):
-        g = Game([(f"P{i}", True) for i in range(rng.randint(2, 7))], stack=200,
-                 seed=seed, variant="draw")
+        g = Game([(f"P{i}", True) for i in range(rng.randint(2, 7))], stack=200, seed=seed, variant="draw")
         total = sum(p.stack for p in g.players)
         for _ in range(8):
             if g.game_over:
@@ -289,5 +293,5 @@ def test_draw_vue_annonce_la_variante():
     to_draw(g)
     i = g.current
     g.act("draw", discard=[0, 1])
-    assert g.view()["players"][i]["drew"] == 2     # le nombre de cartes prises est public
+    assert g.view()["players"][i]["drew"] == 2  # le nombre de cartes prises est public
     assert heads_up().view(viewer=0)["variant"] == "holdem"

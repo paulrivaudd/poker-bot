@@ -23,7 +23,9 @@ Une main a donc deux phases possibles, `self.phase` :
 Si la pioche est vide pendant le tirage, on remélange les cartes déjà jetées
 (sauf celles que le joueur vient de jeter), comme à une vraie table.
 """
+
 import random
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 from engine.cards import FULL_DECK
@@ -31,8 +33,13 @@ from engine.evaluator import CATEGORY_NAMES, category, evaluate
 from engine.variants import DEFAULT_VARIANT, VARIANTS
 
 STREET_FR = {
-    "flop": "Flop", "turn": "Turn", "river": "River",
-    "deal": "Donne", "draw": "Tirage", "draw2": "Tirage 2", "draw3": "Tirage 3",
+    "flop": "Flop",
+    "turn": "Turn",
+    "river": "River",
+    "deal": "Donne",
+    "draw": "Tirage",
+    "draw2": "Tirage 2",
+    "draw3": "Tirage 3",
 }
 
 
@@ -46,14 +53,14 @@ class Player:
     is_bot: bool
     stack: int
     hole: list[str] = field(default_factory=list)
-    bet: int = 0          # mise sur la rue en cours
-    total: int = 0        # mise totale sur la main (pour les pots annexes)
+    bet: int = 0  # mise sur la rue en cours
+    total: int = 0  # mise totale sur la main (pour les pots annexes)
     folded: bool = False
     all_in: bool = False
-    acted: bool = False   # a parlé depuis la dernière relance complète
-    shown: bool = False   # cartes montrées au showdown
-    drew: int | None = None                                # cartes tirées au dernier tirage (public)
-    discards: list[str] = field(default_factory=list)     # cartes qu'il a jetées (connues de lui seul)
+    acted: bool = False  # a parlé depuis la dernière relance complète
+    shown: bool = False  # cartes montrées au showdown
+    drew: int | None = None  # cartes tirées au dernier tirage (public)
+    discards: list[str] = field(default_factory=list)  # cartes qu'il a jetées (connues de lui seul)
 
     @property
     def in_hand(self) -> bool:
@@ -65,9 +72,15 @@ class Player:
 
 
 class Game:
-    def __init__(self, players: list[tuple[str, bool]], stack: int = 1000,
-                 small_blind: int = 5, big_blind: int = 10, seed: int | None = None,
-                 variant: str = DEFAULT_VARIANT):
+    def __init__(
+        self,
+        players: list[tuple[str, bool]],
+        stack: int = 1000,
+        small_blind: int = 5,
+        big_blind: int = 10,
+        seed: int | None = None,
+        variant: str = DEFAULT_VARIANT,
+    ):
         if variant not in VARIANTS:
             raise ValueError(f"Variante inconnue : {variant!r}")
         self.v = VARIANTS[variant]
@@ -80,7 +93,7 @@ class Game:
         self.hand_no = 0
         self.board: list[str] = []
         self.deck: list[str] = []
-        self.muck: list[str] = []   # cartes jetées pendant les tirages
+        self.muck: list[str] = []  # cartes jetées pendant les tirages
         self.streets = list(self.v.streets)
         self.street = self.streets[0]
         self.phase = "bet"
@@ -97,7 +110,7 @@ class Game:
         return self.v.key
 
     # ------------------------------------------------------------ utilitaires
-    def _next(self, i: int, pred) -> int | None:
+    def _next(self, i: int, pred: Callable[[Player], bool]) -> int | None:
         n = len(self.players)
         for k in range(1, n + 1):
             j = (i + k) % n
@@ -105,7 +118,18 @@ class Game:
                 return j
         return None
 
-    def _say(self, msg: str):
+    def _next_seat(self, i: int, pred: Callable[[Player], bool]) -> int:
+        """Comme `_next`, quand on sait qu'un tel joueur existe forcément."""
+        j = self._next(i, pred)
+        assert j is not None
+        return j
+
+    def _current(self) -> int:
+        """Indice du joueur dont c'est le tour (il y en a forcément un)."""
+        assert self.current is not None
+        return self.current
+
+    def _say(self, msg: str) -> None:
         self.log.append(msg)
         self.log = self.log[-30:]
 
@@ -117,7 +141,7 @@ class Game:
     def game_over(self) -> bool:
         return self.hand_over and sum(p.stack > 0 for p in self.players) <= 1
 
-    def _put(self, p: Player, amount: int):
+    def _put(self, p: Player, amount: int) -> None:
         amount = min(amount, p.stack)
         p.stack -= amount
         p.bet += amount
@@ -131,10 +155,10 @@ class Game:
         Hold'em : ses 2 cartes + les 5 du board. Poker 5 cartes : ses 5 cartes
         seules (`final_board == 0`).
         """
-        return p.hole + self.board[:self.v.final_board]
+        return p.hole + self.board[: self.v.final_board]
 
     # ------------------------------------------------------------ main
-    def start_hand(self):
+    def start_hand(self) -> None:
         if not self.hand_over:
             raise IllegalAction("Main déjà en cours")
         if self.game_over:
@@ -150,27 +174,30 @@ class Game:
         self.street = self.streets[0]
         self.phase = "bet"
 
-        seated = lambda p: p.stack > 0
-        self.button = self._next(self.button, seated)
+        def seated(p: Player) -> bool:
+            return p.stack > 0
+
+        # partie non terminée : au moins deux joueurs ont des jetons
+        self.button = self._next_seat(self.button, seated)
         in_play = [i for i, p in enumerate(self.players) if p.stack > 0]
         # distribution : n_hole tours en partant de la gauche du bouton
-        order, j = [], self._next(self.button, seated)
+        order, j = [], self._next_seat(self.button, seated)
         for _ in in_play:
             order.append(j)
-            j = self._next(j, seated)
+            j = self._next_seat(j, seated)
         for _ in range(self.v.n_hole):
             for i in order:
                 self.players[i].hole.append(self.deck.pop())
 
-        if len(in_play) == 2:  # heads-up : le bouton est petite blinde
-            sb_i = self.button
-        else:
-            sb_i = self._next(self.button, seated)
-        bb_i = self._next(sb_i, seated)
+        # heads-up : le bouton est petite blinde
+        sb_i = self.button if len(in_play) == 2 else self._next_seat(self.button, seated)
+        bb_i = self._next_seat(sb_i, seated)
         self._put(self.players[sb_i], self.sb)
         self._put(self.players[bb_i], self.bb)
-        self._say(f"— Main n°{self.hand_no} — {self.players[sb_i].name} : petite blinde {self.sb}, "
-                  f"{self.players[bb_i].name} : grosse blinde {self.bb}")
+        self._say(
+            f"— Main n°{self.hand_no} — {self.players[sb_i].name} : petite blinde {self.sb}, "
+            f"{self.players[bb_i].name} : grosse blinde {self.bb}"
+        )
         self.current_bet = self.bb
         self.min_raise = self.bb
         self.n_raises = 0
@@ -179,7 +206,7 @@ class Game:
 
     # ------------------------------------------------------------ actions
     def to_call(self, i: int | None = None) -> int:
-        p = self.players[self.current if i is None else i]
+        p = self.players[self._current() if i is None else i]
         return min(self.current_bet - p.bet, p.stack)
 
     def legal(self) -> dict | None:
@@ -191,7 +218,11 @@ class Game:
             return {
                 "phase": "draw",
                 "draw": {"max": min(self.v.max_draw, len(p.hole))},
-                "fold": False, "check": False, "call": False, "call_amount": 0, "raise": None,
+                "fold": False,
+                "check": False,
+                "call": False,
+                "call_amount": 0,
+                "raise": None,
             }
         tc = self.to_call()
         can_raise = not p.acted and p.stack > self.current_bet - p.bet
@@ -203,10 +234,12 @@ class Game:
             "check": tc == 0,
             "call": tc > 0,
             "call_amount": tc,
-            "raise": {"min": min(self.current_bet + self.min_raise, max_to), "max": max_to} if can_raise else None,
+            "raise": {"min": min(self.current_bet + self.min_raise, max_to), "max": max_to}
+            if can_raise
+            else None,
         }
 
-    def act(self, action: str, amount: int | None = None, discard: list[int] | None = None):
+    def act(self, action: str, amount: int | None = None, discard: list[int] | None = None) -> None:
         """Joue une action pour le joueur courant.
 
         `amount` = montant total misé sur la rue (relance « à »).
@@ -215,7 +248,7 @@ class Game:
         legal = self.legal()
         if legal is None:
             raise IllegalAction("Ce n'est le tour de personne")
-        p = self.players[self.current]
+        p = self.players[self._current()]
 
         if legal["phase"] == "draw":
             if action not in ("draw", "stand"):
@@ -266,27 +299,27 @@ class Game:
         p.acted = True
         self._advance_turn()
 
-    def _do_draw(self, p: Player, discard):
+    def _do_draw(self, p: Player, discard: Iterable[int | str]) -> None:
         """Jette les cartes `discard` de la main de `p` et les remplace par des cartes de la pioche."""
         try:
-            discard = sorted({int(i) for i in discard})
+            idx = sorted({int(i) for i in discard})
         except (TypeError, ValueError):
-            raise IllegalAction("Indices de cartes invalides")
-        if len(discard) > self.v.max_draw:
+            raise IllegalAction("Indices de cartes invalides") from None
+        if len(idx) > self.v.max_draw:
             raise IllegalAction(f"{self.v.max_draw} cartes au maximum")
-        if any(not 0 <= i < len(p.hole) for i in discard):
+        if any(not 0 <= i < len(p.hole) for i in idx):
             raise IllegalAction("Carte à jeter inconnue")
 
-        p.drew = len(discard)
-        if not discard:
+        p.drew = len(idx)
+        if not idx:
             self._say(f"{p.name} est servi")
             return
-        thrown = [p.hole[i] for i in discard]
-        if len(self.deck) < len(thrown):   # pioche vide : on remélange les cartes déjà jetées
+        thrown = [p.hole[i] for i in idx]
+        if len(self.deck) < len(thrown):  # pioche vide : on remélange les cartes déjà jetées
             self.rng.shuffle(self.muck)
             self.deck = self.muck + self.deck
             self.muck = []
-        for i in discard:
+        for i in idx:
             p.hole[i] = self.deck.pop()
         p.discards += thrown
         self.muck += thrown
@@ -295,17 +328,16 @@ class Game:
 
     # ------------------------------------------------------------ déroulement
     def _round_done(self) -> bool:
-        return all(p.acted and p.bet == self.current_bet
-                   for p in self.players if p.can_act)
+        return all(p.acted and p.bet == self.current_bet for p in self.players if p.can_act)
 
-    def _advance_turn(self):
+    def _advance_turn(self) -> None:
         while True:
             contenders = [p for p in self.players if p.in_hand]
             if len(contenders) == 1:
                 return self._win_uncontested(contenders[0])
 
             if self.phase == "draw":
-                nxt = self._next(self.current, lambda q: q.in_hand and not q.acted)
+                nxt = self._next(self._current(), lambda q: q.in_hand and not q.acted)
                 if nxt is not None:
                     self.current = nxt
                     return
@@ -314,7 +346,9 @@ class Game:
                     return
                 # plus personne ne peut miser (tous à tapis) : on enchaîne la suite
             elif not self._round_done():
-                nxt = self._next(self.current, lambda q: q.can_act and (not q.acted or q.bet < self.current_bet))
+                nxt = self._next(
+                    self._current(), lambda q: q.can_act and (not q.acted or q.bet < self.current_bet)
+                )
                 if nxt is not None:
                     self.current = nxt
                     return
@@ -336,7 +370,7 @@ class Game:
             self._open_betting()
             return
 
-    def _open_betting(self):
+    def _open_betting(self) -> None:
         """Ouvre un tour d'enchères sur la rue courante."""
         self.phase = "bet"
         for p in self.players:
@@ -346,17 +380,17 @@ class Game:
         self.n_raises = 0
         self.current = self._next(self.button, lambda q: q.can_act)
 
-    def _open_draw(self):
+    def _open_draw(self) -> None:
         """Passe à la rue suivante et ouvre son tour de tirage."""
         self.street = self.streets[self.streets.index(self.street) + 1]
         self.phase = "draw"
-        for p in self.players:   # les mises de la rue précédente sont déjà dans le pot
+        for p in self.players:  # les mises de la rue précédente sont déjà dans le pot
             p.acted, p.bet = False, 0
         self.current_bet = 0
         self._say(f"— {STREET_FR.get(self.street, self.street)} —")
         self.current = self.button  # _advance_turn prendra le premier joueur à sa gauche
 
-    def _deal_street(self):
+    def _deal_street(self) -> None:
         """Hold'em : rue suivante et cartes communes correspondantes."""
         self.street = self.streets[self.streets.index(self.street) + 1]
         self.deck.pop()  # carte brûlée
@@ -364,20 +398,20 @@ class Game:
         self.board += [self.deck.pop() for _ in range(n)]
         self._say(f"{STREET_FR[self.street]} : {' '.join(self.board)}")
 
-    def _finish(self):
+    def _finish(self) -> None:
         self.hand_over = True
         self.current = None
         for p in self.players:
             p.bet = 0
 
-    def _win_uncontested(self, winner: Player):
+    def _win_uncontested(self, winner: Player) -> None:
         amount = self.pot
         winner.stack += amount
         self.results = [{"name": winner.name, "amount": amount, "hand_name": None}]
         self._say(f"{winner.name} remporte {amount}")
         self._finish()
 
-    def _showdown(self):
+    def _showdown(self) -> None:
         self.street = "showdown"
         self.phase = "bet"
         contenders = [p for p in self.players if p.in_hand]
@@ -398,7 +432,9 @@ class Game:
             winners = [p for p in eligible if scores[id(p)] == best]
             share, rest = divmod(part, len(winners))
             # jeton impair au premier gagnant à gauche du bouton
-            order = sorted(winners, key=lambda p: (self.players.index(p) - self.button - 1) % len(self.players))
+            order = sorted(
+                winners, key=lambda p: (self.players.index(p) - self.button - 1) % len(self.players)
+            )
             for k, p in enumerate(order):
                 won[id(p)] = won.get(id(p), 0) + share + (1 if k < rest else 0)
         # jetons misés au-delà de ce que quiconque pouvait couvrir (cas d'un joueur couché) : rendus
@@ -423,23 +459,41 @@ class Game:
         players = []
         for i, p in enumerate(self.players):
             visible = p.hole and (i == viewer or p.shown)
-            players.append({
-                "name": p.name, "bot": p.is_bot, "stack": p.stack, "bet": p.bet,
-                "folded": p.folded, "all_in": p.all_in, "out": p.stack == 0 and not p.hole,
-                "n_cards": len(p.hole) if not p.folded else 0, "drew": p.drew,
-                "hole": p.hole if visible else None,
-                "discards": p.discards if visible else None,   # cartes qu'il a jetées
-            })
+            players.append(
+                {
+                    "name": p.name,
+                    "bot": p.is_bot,
+                    "stack": p.stack,
+                    "bet": p.bet,
+                    "folded": p.folded,
+                    "all_in": p.all_in,
+                    "out": p.stack == 0 and not p.hole,
+                    "n_cards": len(p.hole) if not p.folded else 0,
+                    "drew": p.drew,
+                    "hole": p.hole if visible else None,
+                    "discards": p.discards if visible else None,  # cartes qu'il a jetées
+                }
+            )
         legal = self.legal()
         return {
-            "variant": self.v.key, "n_hole": self.v.n_hole, "max_draw": self.v.max_draw,
+            "variant": self.v.key,
+            "n_hole": self.v.n_hole,
+            "max_draw": self.v.max_draw,
             "final_board": self.v.final_board,
-            "hand_no": self.hand_no, "street": self.street, "phase": self.phase,
+            "hand_no": self.hand_no,
+            "street": self.street,
+            "phase": self.phase,
             "board": self.board,
-            "pot": self.pot, "button": self.button, "current": self.current,
-            "current_bet": self.current_bet, "sb": self.sb, "bb": self.bb,
-            "players": players, "legal": legal,
-            "hand_over": self.hand_over, "results": self.results,
+            "pot": self.pot,
+            "button": self.button,
+            "current": self.current,
+            "current_bet": self.current_bet,
+            "sb": self.sb,
+            "bb": self.bb,
+            "players": players,
+            "legal": legal,
+            "hand_over": self.hand_over,
+            "results": self.results,
             "game_over": self.game_over,
             "winner": next((p.name for p in self.players if p.stack > 0), None) if self.game_over else None,
             "log": self.log[-12:],
